@@ -1,4 +1,4 @@
-/* Minimal styling. The real layout comes with the floor plan editor. */
+/* Basic styling for the preview. */
 :root {
   color-scheme: light dark;
   font-family: system-ui, sans-serif;
@@ -6,14 +6,81 @@
 }
 
 body {
-  max-width: 48rem;
+  max-width: 80rem;
   margin: 0 auto;
   padding: 1rem;
 }
 
-.steps {
+/* Form and results side by side; stacked on narrow screens. */
+main {
+  display: grid;
+  grid-template-columns: minmax(16rem, 20rem) 1fr;
+  gap: 1.5rem;
+  align-items: start;
+}
+
+@media (max-width: 45rem) {
+  main {
+    grid-template-columns: 1fr;
+  }
+}
+
+fieldset {
+  margin-bottom: 0.75rem;
+}
+
+label {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.25rem;
+}
+
+input {
+  width: 7rem;
+  font: inherit;
+}
+
+.totals {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem 2rem;
-  padding-left: 1.25rem;
+  gap: 2rem;
+  margin: 0;
+}
+
+.totals dd {
+  margin: 0;
+  font-size: 2rem;
+  font-weight: 600;
+}
+
+.error,
+.warnings {
+  color: light-dark(#a40000, #ff8a80);
+}
+
+/* The drawing. Line widths stay the same however much it is scaled. */
+.preview {
+  width: 100%;
+  max-height: 75vh;
+}
+
+.preview rect {
+  vector-effect: non-scaling-stroke;
+}
+
+.preview .offcut {
+  fill: rgb(220 40 40 / 18%);
+  stroke: rgb(220 40 40 / 55%);
+}
+
+.preview .piece {
+  fill: #d9b98c;
+  stroke: #6b4f2a;
+}
+
+.preview .wall {
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 3px;
 }

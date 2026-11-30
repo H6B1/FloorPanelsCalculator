@@ -2,7 +2,8 @@
 
 Work out how many click panels a floor needs.
 
-**Status:** early development (milestone 0). The calculator does not work yet.
+**Status:** early development (milestone 1). The preview calculates one rectangular
+room with panels in rows, without reusing offcuts.
 The full description and the plan are in [IDEA.md](IDEA.md).
 
 ## Requirements
@@ -30,7 +31,7 @@ cd crates/app
 trunk serve --open
 ```
 
-The page opens at <http://127.0.0.1:8080> and reloads when the code changes.
+The page opens at <http://localhost:8080> (use `http`, not `https`) and reloads when the code changes.
 
 ## Check
 
@@ -52,9 +53,15 @@ cargo test
 
 ## Reading the code
 
-1. `crates/core/src/panel.rs`: the first piece of the engine.
-2. `crates/core/tests/panel_spec.rs`: examples of how it behaves.
-3. `crates/app/src/main.rs`, then `app.rs`: how the page is built.
+Start with the tests, which show how each part behaves.
+
+| Step | Code | Tests |
+|------|------|-------|
+| 1. Panel product | `crates/core/src/panel.rs` | `crates/core/tests/panel_spec.rs` |
+| 2. Room, pattern, placing panels | `room.rs`, `pattern.rs`, `geometry.rs`, `layout.rs` | `crates/core/tests/straight_layout.rs` |
+| 3. Counting packs | `summary.rs` | `crates/core/tests/summary.rs` |
+| 4. Reading the form | `crates/app/src/calculation.rs` | `crates/app/src/calculation/tests.rs` |
+| 5. The page and drawing | `app.rs`, `preview.rs` | |
 
 `cargo doc --open` shows the code comments as web pages.
 

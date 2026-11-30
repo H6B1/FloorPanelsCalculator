@@ -1,6 +1,6 @@
 # Floor Panels Calculator: specification
 
-Status: **draft v0.5** (milestone 0)
+Status: **draft v0.5** (milestone 1)
 
 Proposals from v0.3 were accepted on 2026-11-30. Open points are in section 16.
 
@@ -215,7 +215,7 @@ can be added later without changing the core.
 | # | Result |
 |---|--------|
 | 0 | Project skeleton, tests in CI, empty app running in the browser |
-| 1 | `core`: rectangle room, straight pattern, panel count, tests |
+| 1 | `core`: rectangle room, straight pattern, panel and pack count, tests; simple on-screen preview |
 | 2 | Floor plan editor with rooms, doors and windows |
 | 3 | **First usable version:** material, straight pattern, offcuts, packs, price, save/load |
 | 4 | Custom pattern editor |

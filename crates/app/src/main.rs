@@ -1,9 +1,15 @@
 //! Web interface of the Floor Panels Calculator.
 //!
 //! The program starts in `main`, which places the [`App`] component on the web
-//! page.
+//! page. The other modules are:
+//!
+//! - `calculation`: turns the typed text into a result, using `floor-core`.
+//! - `app`: the form and the results.
+//! - `preview`: the drawing of the floor.
 
 mod app;
+mod calculation;
+mod preview;
 
 use app::App;
 

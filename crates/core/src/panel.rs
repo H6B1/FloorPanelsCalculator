@@ -1,5 +1,7 @@
 //! The panel product the user is going to lay.
 
+use std::fmt;
+
 /// Square millimetres in one square metre (1000 mm x 1000 mm).
 const MM2_PER_M2: f64 = 1_000_000.0;
 
@@ -27,6 +29,18 @@ pub enum PanelSpecError {
     InvalidWidth,
     /// A pack must contain at least one panel.
     EmptyPack,
+}
+
+/// `Display` turns the error into a message that can be shown to the user.
+impl fmt::Display for PanelSpecError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let message = match self {
+            Self::InvalidLength => "Panel length must be greater than zero.",
+            Self::InvalidWidth => "Panel width must be greater than zero.",
+            Self::EmptyPack => "A pack must contain at least one panel.",
+        };
+        f.write_str(message)
+    }
 }
 
 impl PanelSpec {
