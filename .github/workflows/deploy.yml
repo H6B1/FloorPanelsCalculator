@@ -1,0 +1,42 @@
+# Publishes the web app to GitHub Pages.
+name: Deploy
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: trunk@0.22.2
+      - name: Tests
+        run: cargo test --locked
+      # Pages serves the app from /<repository name>/, so links must start there.
+      - name: Web build
+        run: trunk build --release --public-url "/${{ github.event.repository.name }}/"
+        working-directory: crates/app
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: crates/app/dist
+      - id: deployment
+        uses: actions/deploy-pages@v4

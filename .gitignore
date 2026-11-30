@@ -1,0 +1,4 @@
+# Compiled Rust code
+/target/
+# Built web page (output of `trunk build`)
+dist/

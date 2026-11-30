@@ -1,0 +1,14 @@
+# The web user interface, compiled to WebAssembly.
+[package]
+name = "floor-app"
+description = "Web interface of the Floor Panels Calculator"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+console_error_panic_hook = "0.1.7"
+leptos = { version = "0.8", features = ["csr"] }
+
+[lints]
+workspace = true
