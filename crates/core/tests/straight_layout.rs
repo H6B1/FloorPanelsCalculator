@@ -24,7 +24,7 @@ fn rectangle(length: f64, width: f64) -> Vec<Point> {
 fn lay_room(corners: &[Point], direction: f64, offsets: &[f64]) -> Layout {
     let floor = Floor::new(corners, 5.0, direction).unwrap();
     let pattern = StraightPattern::new(offsets.to_vec()).unwrap();
-    lay_straight(&floor, &panel(), &pattern).unwrap()
+    lay_straight(&floor, &panel(), &pattern, None).unwrap()
 }
 
 fn lay(room_length: f64, room_width: f64, offsets: &[f64]) -> Layout {
@@ -161,7 +161,7 @@ fn absurdly_large_layouts_are_refused() {
     let pattern = StraightPattern::new(vec![0.0]).unwrap();
 
     assert_eq!(
-        lay_straight(&floor, &panel(), &pattern),
+        lay_straight(&floor, &panel(), &pattern, None),
         Err(LayoutError::TooManyPanels)
     );
 }

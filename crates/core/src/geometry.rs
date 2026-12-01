@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 pub(crate) const EPSILON_MM: f64 = 1e-6;
 
 /// A position on the plan.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct Point {
     /// Distance to the right.
     pub x: f64,

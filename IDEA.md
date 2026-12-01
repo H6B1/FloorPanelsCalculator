@@ -1,6 +1,6 @@
 # Floor Panels Calculator: specification
 
-Status: **draft v0.5** (milestone 3)
+Status: **draft v0.5** (milestone 5)
 
 Proposals from v0.3 were accepted on 2026-11-30. Open points are in section 16.
 
@@ -82,6 +82,11 @@ Each room has a status in the target layout:
 | Ignore | Not relevant         | No      | No                         |
 
 A new-floor project uses only the target layout.
+
+The existing and the target layout of a room share one pattern grid when the plan has a
+**reference room**: a kept room whose existing floor defines where rows and joints are.
+Every laid room then continues that grid. The position of the real pattern in the
+reference room can be corrected by two shifts (along and across the rows).
 
 ## 7. Material
 
@@ -227,7 +232,8 @@ can be added later without changing the core.
 | 2 | Floor plan editor with rooms, doors and windows |
 | 3 | **First usable version:** material, straight pattern in any room shape, row direction, offcuts, packs, price, save/load |
 | 4 | Custom pattern editor |
-| 5 | Existing and target layouts, kept rooms, alignment, panels running through doors (needs wall thickness) |
+| 5 | Room status (new, keep, lift and lay again, ignore), existing floor, pattern continuing from a kept room |
+| 5b | Panels running through doors (needs wall thickness) |
 | 6 | Reuse, broken panels, with/without comparison |
 | 7 | Herringbone and chevron |
 | Later | Login and server, mobile |

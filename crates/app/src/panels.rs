@@ -1,10 +1,11 @@
 //! The second screen: the product and pattern on the left, results on the right.
 
-use floor_core::{Estimate, Plan, Warning, estimate};
+use floor_core::{Estimate, Plan, RoomStatus, Warning, estimate};
 use leptos::prelude::*;
 
 use crate::calculation::{FormValues, OffsetMode, PriceUnit};
 use crate::field::Field;
+use crate::plan_editor::{EditorState, status_label};
 use crate::preview::Preview;
 
 /// Currencies offered in the list. Amounts are never converted.
@@ -88,7 +89,12 @@ impl Form {
 
 /// The whole screen. Nothing is calculated while it is hidden.
 #[component]
-pub fn Panels(form: Form, plan: Memo<Plan>, visible: Signal<bool>) -> impl IntoView {
+pub fn Panels(
+    form: Form,
+    editor: RwSignal<EditorState>,
+    plan: Memo<Plan>,
+    visible: Signal<bool>,
+) -> impl IntoView {
     // A "memo" is calculated from signals, again whenever one of them changes.
     let result = Memo::new(move |_| {
         if !visible.get() {
@@ -105,7 +111,7 @@ pub fn Panels(form: Form, plan: Memo<Plan>, visible: Signal<bool>) -> impl IntoV
 
     view! {
         <div class="columns">
-            <SettingsForm form />
+            <SettingsForm form editor plan />
             <section aria-live="polite">
                 {move || match result.get() {
                     // `into_any` gives all branches the same type.
@@ -125,7 +131,7 @@ pub fn Panels(form: Form, plan: Memo<Plan>, visible: Signal<bool>) -> impl IntoV
 }
 
 #[component]
-fn SettingsForm(form: Form) -> impl IntoView {
+fn SettingsForm(form: Form, editor: RwSignal<EditorState>, plan: Memo<Plan>) -> impl IntoView {
     // The joint positions that the typed offsets stand for, to check them.
     let joints = move || {
         let settings = form.values().to_settings().ok()?;
@@ -163,6 +169,7 @@ fn SettingsForm(form: Form) -> impl IntoView {
                 <p>{joints}</p>
                 <Field label="Row direction" value=form.row_direction unit="°" />
                 <small>"0 is left to right, 90 top to bottom."</small>
+                <Alignment editor plan />
             </fieldset>
             <fieldset>
                 <legend>"Rules"</legend>
@@ -194,6 +201,67 @@ fn SettingsForm(form: Form) -> impl IntoView {
                 </label>
             </fieldset>
         </form>
+    }
+}
+
+/// Chooses which kept room the pattern continues from.
+#[component]
+fn Alignment(editor: RwSignal<EditorState>, plan: Memo<Plan>) -> impl IntoView {
+    let kept = move || {
+        plan.with(|plan| {
+            plan.rooms()
+                .iter()
+                .enumerate()
+                .filter(|(_, room)| room.status() == RoomStatus::Keep)
+                .map(|(index, room)| (index, room.name().to_string()))
+                .collect::<Vec<_>>()
+        })
+    };
+
+    view! {
+        {move || {
+            let options = kept();
+            if options.is_empty() {
+                return view! {
+                    <small>
+                        "To continue the pattern of an existing floor, set that room to "
+                        "\"Keep as it is\" on the floor plan."
+                    </small>
+                }
+                    .into_any();
+            }
+            let chosen = plan.with(|plan| plan.reference_room());
+            view! {
+                <label>
+                    <span>"Continue the pattern of"</span>
+                    <select on:change=move |event| {
+                        let reference = event_target_value(&event).parse::<usize>().ok();
+                        editor
+                            .update(|e| {
+                                e.edit(|plan| plan.set_reference_room(reference));
+                            });
+                    }>
+                        <option value="" prop:selected=chosen.is_none()>
+                            "No room: each starts in its corner"
+                        </option>
+                        {options
+                            .into_iter()
+                            .map(|(index, name)| {
+                                view! {
+                                    <option
+                                        value=index.to_string()
+                                        prop:selected=chosen == Some(index)
+                                    >
+                                        {name}
+                                    </option>
+                                }
+                            })
+                            .collect_view()}
+                    </select>
+                </label>
+            }
+                .into_any()
+        }}
     }
 }
 
@@ -243,11 +311,16 @@ fn Results(
         .rooms
         .iter()
         .map(|room| {
+            let panels = room.target.as_ref().map_or_else(
+                || String::from("not counted"),
+                |t| t.panels.len().to_string(),
+            );
             view! {
                 <tr>
                     <td>{room.name.clone()}</td>
+                    <td>{status_label(room.status)}</td>
                     <td>{format!("{:.2} m²", room.floor_area_m2)}</td>
-                    <td>{room.layout.panels.len()}</td>
+                    <td>{panels}</td>
                 </tr>
             }
         })
@@ -295,7 +368,7 @@ fn Results(
         <p>
             <small>
                 "Offcuts are not reused yet: every cut piece counts as a new panel. "
-                "Each room is laid on its own, so panels do not continue through doors."
+                "Panels do not run through doors yet: a panel in a doorway is counted in both rooms."
             </small>
         </p>
         <table>
@@ -303,6 +376,7 @@ fn Results(
                 <tr>
                     <th>"Room"</th>
                     <th>"Floor"</th>
+                    <th>"Area"</th>
                     <th>"Panels"</th>
                 </tr>
             </thead>

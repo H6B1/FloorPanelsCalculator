@@ -148,7 +148,7 @@ pub fn App() -> impl IntoView {
                 <PlanEditor editor view_box />
             </section>
             <section hidden=move || screen.get() != Screen::Panels>
-                <Panels form plan visible=Signal::derive(move || screen.get() == Screen::Panels) />
+                <Panels form editor plan visible=Signal::derive(move || screen.get() == Screen::Panels) />
             </section>
         </main>
     }

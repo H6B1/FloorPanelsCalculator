@@ -47,5 +47,5 @@ fn every_case_gives_the_expected_result() {
         }
         checked += 1;
     }
-    assert!(checked >= 6, "only {checked} case files were found");
+    assert!(checked >= 7, "only {checked} case files were found");
 }

@@ -1,7 +1,9 @@
 //! A drawing of the calculated floor, made with SVG (vector graphics built into
 //! browsers).
 
-use floor_core::{Estimate, OpeningKind, Plan, Point, Rect, Swing, rotate};
+use floor_core::{
+    Estimate, Layout, OpeningKind, Plan, Point, Rect, RoomEstimate, RoomStatus, Swing, rotate,
+};
 use leptos::prelude::*;
 
 /// Draws the panels of every room, with walls, doors and windows. Offcuts are
@@ -17,20 +19,21 @@ pub fn Preview(estimate: Estimate, plan: Plan) -> impl IntoView {
         .flat_map(|room| room.corners().iter().copied())
         .collect();
     for room in &estimate.rooms {
-        for placed in &room.layout.panels {
+        for placed in shown(room).into_iter().flat_map(|layout| &layout.panels) {
             points.extend(corners(placed.panel).map(|p| rotate(p, room.direction_deg)));
         }
     }
     let view_box = view_box(&points);
 
     // Layers, from the bottom: whole panels in red, then the used pieces on top
-    // so that only offcuts stay red, then the walls.
+    // so that only offcuts stay red, then the walls. Rooms whose floor stays are
+    // drawn without offcuts, in a muted colour.
     let whole_panels = estimate
         .rooms
         .iter()
-        .map(|room| {
-            let panels = room
-                .layout
+        .filter_map(|room| Some((room, room.target.as_ref()?)))
+        .map(|(room, layout)| {
+            let panels = layout
                 .panels
                 .iter()
                 .map(|placed| {
@@ -44,13 +47,18 @@ pub fn Preview(estimate: Estimate, plan: Plan) -> impl IntoView {
     let pieces = estimate
         .rooms
         .iter()
-        .map(|room| {
-            let pieces = room
-                .layout
+        .filter_map(|room| Some((room, shown(room)?)))
+        .map(|(room, layout)| {
+            let class = if room.target.is_some() {
+                "piece"
+            } else {
+                "piece kept"
+            };
+            let pieces = layout
                 .panels
                 .iter()
                 .flat_map(|placed| &placed.pieces)
-                .map(|piece| view! { <polygon class="piece" points=point_list(&piece.outline) /> })
+                .map(|piece| view! { <polygon class=class points=point_list(&piece.outline) /> })
                 .collect_view();
             view! { <g transform=format!("rotate({})", room.direction_deg)>{pieces}</g> }
         })
@@ -110,6 +118,14 @@ pub fn swing_path(swing: &Swing) -> String {
         "M {} {} L {} {} A {radius} {radius} 0 0 {clockwise} {} {}",
         hinge.x, hinge.y, open.x, open.y, closed.x, closed.y
     )
+}
+
+/// The panels to draw in a room: the new ones, or those that stay.
+fn shown(room: &RoomEstimate) -> Option<&Layout> {
+    room.target.as_ref().or(match room.status {
+        RoomStatus::Keep => room.existing.as_ref(),
+        _ => None,
+    })
 }
 
 /// The four corners of a rectangle.

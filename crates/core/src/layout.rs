@@ -34,8 +34,14 @@ pub struct Piece {
 /// One physical panel placed on the floor.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlacedPanel {
-    /// Row number, starting at 0 for the first row.
+    /// Row number in this room, starting at 0 for the first row.
     pub row: usize,
+    /// Row number on the pattern grid. It can be negative, because the grid
+    /// continues above the first row of the room. Together with `column` it
+    /// names the panel, even when another room is laid on the same grid.
+    pub lattice_row: i64,
+    /// Number of the panel in its row; 0 is the panel at the grid origin.
+    pub column: i64,
     /// The whole panel, including any part that will be cut off.
     pub panel: Rect,
     /// The parts that stay on the floor; the rest of `panel` is offcut. Usually
@@ -97,12 +103,16 @@ impl fmt::Display for LayoutError {
     }
 }
 
-/// Places panels in rows, starting at the top left of the floor (in pattern
-/// coordinates).
+/// Places panels in rows on a grid.
+///
+/// `origin` is the corner of the first panel of the first row (in pattern
+/// coordinates, see [`Floor`]). Rooms laid with the same origin line up with
+/// each other. Without an origin, the grid starts at the top left of the floor.
 pub fn lay_straight(
     floor: &Floor,
     spec: &PanelSpec,
     pattern: &StraightPattern,
+    origin: Option<Point>,
 ) -> Result<Layout, LayoutError> {
     let bounds = floor.bounds();
     let length = spec.length_mm();
@@ -116,34 +126,47 @@ pub fn lay_straight(
         return Err(LayoutError::TooManyPanels);
     }
 
+    let origin = origin.unwrap_or_else(|| natural_origin(floor));
+    // The tiny addition stops 2.9999999999 from being rounded down to 2.
+    let first_lattice_row = ((bounds.y - origin.y) / width + 1e-9).floor() as i64;
+
     let mut panels = Vec::new();
     let mut row = 0;
     // Positions are calculated by multiplying, not by adding repeatedly, so
     // rounding errors do not build up.
-    while bounds.y + row as f64 * width < bounds.bottom() - EPSILON_MM {
-        let y = bounds.y + row as f64 * width;
+    loop {
+        let lattice_row = first_lattice_row + row as i64;
+        let y = origin.y + lattice_row as f64 * width;
+        if y >= bounds.bottom() - EPSILON_MM {
+            break;
+        }
 
-        // Only the part of the offset within one panel length matters.
-        // `rem_euclid` also turns negative offsets into positive ones.
-        let shift = pattern.offset_for_row(row).rem_euclid(length);
-        // A shifted row starts one panel further left, to fill the gap.
-        let start = if shift > EPSILON_MM {
-            bounds.x + shift - length
-        } else {
-            bounds.x
-        };
-
-        let mut column = 0;
-        while start + column as f64 * length < bounds.right() - EPSILON_MM {
+        // The joints of this row, and the first panel that reaches the floor.
+        let shift = pattern
+            .offset_for_lattice_row(lattice_row)
+            .rem_euclid(length);
+        let row_start = origin.x + shift;
+        let mut column = ((bounds.x - row_start) / length + 1e-9).floor() as i64;
+        loop {
+            let x = row_start + column as f64 * length;
+            if x >= bounds.right() - EPSILON_MM {
+                break;
+            }
             let panel = Rect {
-                x: start + column as f64 * length,
+                x,
                 y,
                 length,
                 width,
             };
             let pieces = cut_to_floor(panel, floor);
             if !pieces.is_empty() {
-                panels.push(PlacedPanel { row, panel, pieces });
+                panels.push(PlacedPanel {
+                    row,
+                    lattice_row,
+                    column,
+                    panel,
+                    pieces,
+                });
             }
             column += 1;
         }
@@ -151,6 +174,12 @@ pub fn lay_straight(
     }
 
     Ok(Layout { panels, rows: row })
+}
+
+/// The corner where a pattern starts when it is not told otherwise.
+pub fn natural_origin(floor: &Floor) -> Point {
+    let bounds = floor.bounds();
+    Point::new(bounds.x, bounds.y)
 }
 
 /// The parts of a panel that lie on the floor.

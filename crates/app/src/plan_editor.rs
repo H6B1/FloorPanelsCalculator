@@ -17,6 +17,7 @@ use leptos::prelude::*;
 
 use crate::calculation::number;
 use canvas::Canvas;
+pub use sidebar::status_label;
 use sidebar::{RoomList, ToolPanel};
 pub use state::EditorState;
 use state::{OpeningInput, Tool};

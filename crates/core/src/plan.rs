@@ -98,6 +98,34 @@ pub struct Swing {
     pub open: Point,
 }
 
+/// What happens to the floor of a room.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RoomStatus {
+    /// There is no panel floor yet. It is laid with new panels.
+    #[default]
+    New,
+    /// The panel floor stays as it is: not lifted, not changed, not counted. The
+    /// pattern can continue from it.
+    Keep,
+    /// The panel floor is lifted and laid again, so its panels can be reused.
+    Relay,
+    /// Not part of the calculation.
+    Ignore,
+}
+
+impl RoomStatus {
+    /// True if the room has a panel floor today.
+    pub fn has_existing_floor(self) -> bool {
+        matches!(self, Self::Keep | Self::Relay)
+    }
+
+    /// True if panels are laid in the room, so they are counted.
+    pub fn is_counted(self) -> bool {
+        matches!(self, Self::New | Self::Relay)
+    }
+}
+
 /// A room: a closed outline and its openings.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 // A loaded room goes through the same checks as a drawn one.
@@ -106,6 +134,8 @@ pub struct PlanRoom {
     name: String,
     corners: Vec<Point>,
     openings: Vec<Opening>,
+    status: RoomStatus,
+    existing_shift: Point,
 }
 
 /// A room as stored in a file, not yet checked.
@@ -115,6 +145,10 @@ struct RoomData {
     corners: Vec<Point>,
     #[serde(default)]
     openings: Vec<Opening>,
+    #[serde(default)]
+    status: RoomStatus,
+    #[serde(default)]
+    existing_shift: Point,
 }
 
 impl TryFrom<RoomData> for PlanRoom {
@@ -122,6 +156,11 @@ impl TryFrom<RoomData> for PlanRoom {
 
     fn try_from(data: RoomData) -> Result<Self, PlanError> {
         let mut room = PlanRoom::new(data.name, data.corners)?;
+        if !data.existing_shift.x.is_finite() || !data.existing_shift.y.is_finite() {
+            return Err(PlanError::InvalidNumber);
+        }
+        room.status = data.status;
+        room.existing_shift = data.existing_shift;
         for opening in data.openings {
             room.check_opening(&opening, None)?;
             room.openings.push(opening);
@@ -141,6 +180,8 @@ pub enum PlanError {
     WallTooShort,
     /// Walls cross or touch each other.
     WallsCross,
+    /// Only a kept room can be the one whose pattern is continued.
+    ReferenceNotKept,
     /// No room, wall or opening has that number.
     NotFound,
     /// The opening has no width.
@@ -158,6 +199,7 @@ impl fmt::Display for PlanError {
             Self::InvalidNumber => "Sizes must be ordinary numbers.",
             Self::WallTooShort => "A wall must be at least 10 mm long.",
             Self::WallsCross => "Walls cannot cross or touch each other.",
+            Self::ReferenceNotKept => "Only a kept room can be the reference for the pattern.",
             Self::NotFound => "That item no longer exists.",
             Self::InvalidWidth => "The width must be greater than zero.",
             Self::OutsideWall => "It does not fit on the wall.",
@@ -176,12 +218,25 @@ impl PlanRoom {
             name: name.into(),
             corners,
             openings: Vec::new(),
+            status: RoomStatus::New,
+            existing_shift: Point::default(),
         })
     }
 
     /// Name shown to the user.
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// What happens to the floor of this room.
+    pub fn status(&self) -> RoomStatus {
+        self.status
+    }
+
+    /// Where the pattern of the existing floor is, compared with where a pattern
+    /// would start by itself: `x` along the rows, `y` across them.
+    pub fn existing_shift(&self) -> Point {
+        self.existing_shift
     }
 
     /// Corners in order around the room.
@@ -256,9 +311,11 @@ impl PlanRoom {
     fn reshape(&mut self, corners: Vec<Point>) -> Result<(), PlanError> {
         check_outline(&corners)?;
         let mut changed = PlanRoom {
-            name: self.name.clone(),
             corners,
             openings: Vec::new(),
+            name: self.name.clone(),
+            status: self.status,
+            existing_shift: self.existing_shift,
         };
         for opening in &self.openings {
             let old = self.wall(opening.wall).ok_or(PlanError::NotFound)?;
@@ -375,8 +432,33 @@ pub struct WallHit {
 
 /// All rooms of one project.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+// A loaded plan is checked like a changed one.
+#[serde(try_from = "PlanData")]
 pub struct Plan {
     rooms: Vec<PlanRoom>,
+    /// The kept room whose pattern the other rooms continue.
+    reference_room: Option<usize>,
+}
+
+/// A plan as stored in a file, not yet checked.
+#[derive(Deserialize)]
+struct PlanData {
+    rooms: Vec<PlanRoom>,
+    #[serde(default)]
+    reference_room: Option<usize>,
+}
+
+impl TryFrom<PlanData> for Plan {
+    type Error = PlanError;
+
+    fn try_from(data: PlanData) -> Result<Self, PlanError> {
+        let mut plan = Plan {
+            rooms: data.rooms,
+            reference_room: None,
+        };
+        plan.set_reference_room(data.reference_room)?;
+        Ok(plan)
+    }
 }
 
 impl Plan {
@@ -396,6 +478,50 @@ impl Plan {
             return Err(PlanError::NotFound);
         }
         self.rooms.remove(room);
+        // The numbers of the rooms after the removed one have changed.
+        self.reference_room = match self.reference_room {
+            Some(reference) if reference == room => None,
+            Some(reference) if reference > room => Some(reference - 1),
+            other => other,
+        };
+        Ok(())
+    }
+
+    /// The kept room whose pattern the other rooms continue, if any.
+    pub fn reference_room(&self) -> Option<usize> {
+        self.reference_room
+    }
+
+    /// Chooses the room whose pattern is continued in the other rooms. It has to
+    /// be a kept room. `None` lets every room start its own pattern.
+    pub fn set_reference_room(&mut self, room: Option<usize>) -> Result<(), PlanError> {
+        if let Some(index) = room {
+            let status = self.rooms.get(index).ok_or(PlanError::NotFound)?.status;
+            if status != RoomStatus::Keep {
+                return Err(PlanError::ReferenceNotKept);
+            }
+        }
+        self.reference_room = room;
+        Ok(())
+    }
+
+    /// Says what happens to the floor of a room.
+    pub fn set_room_status(&mut self, room: usize, status: RoomStatus) -> Result<(), PlanError> {
+        self.room_mut(room)?.status = status;
+        // A room that is no longer kept cannot be the reference.
+        if status != RoomStatus::Keep && self.reference_room == Some(room) {
+            self.reference_room = None;
+        }
+        Ok(())
+    }
+
+    /// Says where the pattern of the existing floor of a room is. See
+    /// [`PlanRoom::existing_shift`].
+    pub fn set_existing_shift(&mut self, room: usize, shift: Point) -> Result<(), PlanError> {
+        if !shift.x.is_finite() || !shift.y.is_finite() {
+            return Err(PlanError::InvalidNumber);
+        }
+        self.room_mut(room)?.existing_shift = shift;
         Ok(())
     }
 

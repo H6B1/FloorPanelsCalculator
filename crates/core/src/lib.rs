@@ -27,11 +27,13 @@ pub mod summary;
 pub use estimate::{Estimate, EstimateError, RoomEstimate, estimate};
 pub use floor::{Floor, FloorError};
 pub use geometry::{Point, Rect, distance_to_segment, rotate, segments_touch};
-pub use layout::{Layout, LayoutError, MAX_PANELS, Piece, PlacedPanel, Warning, lay_straight};
+pub use layout::{
+    Layout, LayoutError, MAX_PANELS, Piece, PlacedPanel, Warning, lay_straight, natural_origin,
+};
 pub use panel::{PanelSpec, PanelSpecError};
 pub use pattern::{PatternError, StraightPattern};
 pub use plan::{
-    MIN_WALL_MM, Opening, OpeningKind, Plan, PlanError, PlanRoom, Swing, Wall, WallHit,
+    MIN_WALL_MM, Opening, OpeningKind, Plan, PlanError, PlanRoom, RoomStatus, Swing, Wall, WallHit,
 };
 pub use project::{PROJECT_VERSION, Project, ProjectError};
 pub use settings::{OffsetMode, Price, PriceUnit, Settings};

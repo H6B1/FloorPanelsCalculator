@@ -68,6 +68,13 @@ impl StraightPattern {
         Self::new(positions)
     }
 
+    /// The offset of a row on a grid that also has rows before the first one.
+    /// Row 0 is the first of the list, row -1 the last, and so on.
+    pub fn offset_for_lattice_row(&self, row: i64) -> f64 {
+        let count = self.row_offsets_mm.len() as i64;
+        self.row_offsets_mm[row.rem_euclid(count) as usize]
+    }
+
     /// The joint position of each row in one repeat.
     pub fn positions_mm(&self) -> &[f64] {
         &self.row_offsets_mm

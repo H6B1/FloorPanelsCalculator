@@ -381,3 +381,10 @@ td {
   fill: none;
   stroke-width: 1.5px;
 }
+
+/* Panels of a kept room: shown, but not part of what is bought. */
+.preview .piece.kept {
+  fill: #b9b2a6;
+  stroke: #7c7468;
+  opacity: 0.75;
+}

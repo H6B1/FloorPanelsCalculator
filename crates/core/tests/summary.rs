@@ -18,7 +18,7 @@ fn summary(
     let floor = Floor::new(&corners, 5.0, 0.0).unwrap();
     let panel = PanelSpec::new(1000.0, 200.0, 8).unwrap();
     let pattern = StraightPattern::new(offsets.to_vec()).unwrap();
-    let layout = lay_straight(&floor, &panel, &pattern).unwrap();
+    let layout = lay_straight(&floor, &panel, &pattern, None).unwrap();
     let cut = layout.panels.iter().filter(|p| p.is_cut()).count();
     Summary::new(&panel, layout.panels.len(), cut, floor.area_mm2(), spare)
 }

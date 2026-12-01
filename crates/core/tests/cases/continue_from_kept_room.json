@@ -1,0 +1,88 @@
+{
+  "description": "Room B continues the rows of the kept room A: 4 rows cross it, the first and last are cut. A is not counted.",
+  "project": {
+    "version": 1,
+    "plan": {
+      "rooms": [
+        {
+          "name": "A",
+          "corners": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 4010,
+              "y": 0
+            },
+            {
+              "x": 4010,
+              "y": 2010
+            },
+            {
+              "x": 0,
+              "y": 2010
+            }
+          ],
+          "openings": [],
+          "status": "keep",
+          "existing_shift": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "name": "B",
+          "corners": [
+            {
+              "x": 5000,
+              "y": 100
+            },
+            {
+              "x": 6010,
+              "y": 100
+            },
+            {
+              "x": 6010,
+              "y": 710
+            },
+            {
+              "x": 5000,
+              "y": 710
+            }
+          ],
+          "openings": [],
+          "status": "new",
+          "existing_shift": {
+            "x": 0,
+            "y": 0
+          }
+        }
+      ],
+      "reference_room": 0
+    },
+    "settings": {
+      "panel_length_mm": 1000,
+      "panel_width_mm": 200,
+      "panels_per_pack": 8,
+      "wall_gap_mm": 5,
+      "row_offsets_mm": [
+        0
+      ],
+      "offset_mode": "from_first_row",
+      "row_direction_deg": 0,
+      "spare_percent": 0,
+      "min_piece_mm": 300,
+      "min_row_width_mm": 50,
+      "price": null
+    }
+  },
+  "expected": {
+    "panels": 4,
+    "cut_panels": 2,
+    "spare_panels": 0,
+    "packs": 1,
+    "floor_area_m2": 0.6,
+    "cost": null
+  }
+}

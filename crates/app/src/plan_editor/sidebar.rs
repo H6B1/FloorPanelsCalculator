@@ -1,6 +1,6 @@
 //! Typed input next to the drawing: wall lengths, widths and the room list.
 
-use floor_core::{Opening, OpeningKind, PlanRoom};
+use floor_core::{Opening, OpeningKind, PlanRoom, Point, RoomStatus};
 use leptos::prelude::*;
 
 use super::state::{EditorState, Tool};
@@ -147,6 +147,19 @@ fn room_card(
         })
         .collect_view();
 
+    let status = room.status();
+    let shift = room.existing_shift();
+    let shift_fields = status.has_existing_floor().then(|| {
+        view! {
+            {shift_input(editor, index, "Pattern shift along rows", shift, |p, v| p.x = v)}
+            {shift_input(editor, index, "Pattern shift across rows", shift, |p, v| p.y = v)}
+            <small>
+                "Where the existing panels really are, compared with a pattern that starts "
+                "in the corner of the room. Leave 0 if you do not know."
+            </small>
+        }
+    });
+
     view! {
         <fieldset>
             <legend>{format!("{:.2} m²", room.area_m2())}</legend>
@@ -164,6 +177,29 @@ fn room_card(
                     }
                 />
             </label>
+            <label>
+                <span>"Floor"</span>
+                <select on:change=move |event| {
+                    let chosen = status_from_text(&event_target_value(&event));
+                    editor
+                        .update(|e| {
+                            e.edit(|plan| plan.set_room_status(index, chosen));
+                        });
+                }>
+                    {ALL_STATUSES
+                        .map(|option| {
+                            view! {
+                                <option
+                                    value=status_text(option)
+                                    prop:selected=move || option == status
+                                >
+                                    {status_label(option)}
+                                </option>
+                            }
+                        })}
+                </select>
+            </label>
+            {shift_fields}
             <small>{format!("Walls (mm): {walls}")}</small>
             {openings}
             <button
@@ -282,3 +318,75 @@ fn opening_row(
 
 /// How a typed number changes an opening, given the length of its wall.
 type Change = fn(&mut Opening, f64, f64);
+
+const ALL_STATUSES: [RoomStatus; 4] = [
+    RoomStatus::New,
+    RoomStatus::Keep,
+    RoomStatus::Relay,
+    RoomStatus::Ignore,
+];
+
+/// What the user reads in the list.
+pub fn status_label(status: RoomStatus) -> &'static str {
+    match status {
+        RoomStatus::New => "New panels",
+        RoomStatus::Keep => "Keep as it is",
+        RoomStatus::Relay => "Lift and lay again",
+        RoomStatus::Ignore => "Ignore",
+    }
+}
+
+/// The value stored in the list.
+fn status_text(status: RoomStatus) -> &'static str {
+    match status {
+        RoomStatus::New => "new",
+        RoomStatus::Keep => "keep",
+        RoomStatus::Relay => "relay",
+        RoomStatus::Ignore => "ignore",
+    }
+}
+
+fn status_from_text(text: &str) -> RoomStatus {
+    ALL_STATUSES
+        .into_iter()
+        .find(|status| status_text(*status) == text)
+        .unwrap_or_default()
+}
+
+/// A number that moves the existing pattern of a room.
+fn shift_input(
+    editor: RwSignal<EditorState>,
+    room: usize,
+    title: &'static str,
+    shift: Point,
+    apply: fn(&mut Point, f64),
+) -> impl IntoView {
+    let value = if title.ends_with("along rows") {
+        shift.x
+    } else {
+        shift.y
+    };
+    view! {
+        <label>
+            <span>{title}</span>
+            <input
+                type="text"
+                inputmode="decimal"
+                prop:value=value.to_string()
+                on:change=move |event| {
+                    let text = event_target_value(&event);
+                    editor
+                        .update(|e| match number(title, &text) {
+                            Ok(typed) => {
+                                let mut moved = shift;
+                                apply(&mut moved, typed);
+                                e.edit(|plan| plan.set_existing_shift(room, moved));
+                            }
+                            Err(message) => e.message = Some(message),
+                        });
+                }
+            />
+            <span class="unit">"mm"</span>
+        </label>
+    }
+}

@@ -2,17 +2,19 @@
 
 Work out how many click panels a floor needs.
 
-**Status:** first usable version (milestone 3).
+**Status:** milestone 5.
 
 1. **Floor plan:** draw rooms with walls at any angle, drag corners and walls, add
    doors and windows.
 2. **Panels and price:** panels laid in every room, with offcuts, packs and price.
+   Each room can be new, kept as it is (and its pattern continued), lifted and laid again,
+   or ignored.
 
 The project is saved in the browser automatically and can be saved to and opened from
 a file.
 
-Not yet: offcut reuse (the pack count is therefore on the high side), panels running
-through doors, custom, herringbone and chevron patterns.
+Not yet: reusing offcuts and lifted panels (the pack count is therefore on the high
+side), panels running through doors, custom, herringbone and chevron patterns.
 
 The full description and the plan are in [IDEA.md](IDEA.md).
 
@@ -77,6 +79,7 @@ Start with the tests, which show how each part behaves.
 | 2. Floor plan rules | `plan.rs`, `geometry.rs` | `tests/plan.rs` |
 | 3. Floor, pattern, placing panels | `floor.rs`, `pattern.rs`, `layout.rs` | `tests/straight_layout.rs` |
 | 4. Packs and the whole calculation | `summary.rs`, `estimate.rs`, `settings.rs` | `tests/summary.rs`, `tests/cases.rs` |
+| 4b. Kept rooms, shared pattern grid | `plan.rs` (`RoomStatus`), `layout.rs`, `estimate.rs` | `tests/alignment.rs` |
 | 5. Project files | `project.rs` | `tests/project.rs` |
 | 6. What the editor does | `crates/app/src/plan_editor/state.rs`, `snap.rs`, `view.rs` | `tests.rs` in the folder named after each |
 | 7. Editor screen | `plan_editor.rs`, `canvas.rs`, `sidebar.rs` | |
