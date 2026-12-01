@@ -2,8 +2,13 @@
 
 Work out how many click panels a floor needs.
 
-**Status:** early development (milestone 1). The preview calculates one rectangular
-room with panels in rows, without reusing offcuts.
+**Status:** early development (milestone 2).
+
+- **Floor plan:** draw rooms with walls at any angle, add doors and windows.
+  Not saved yet.
+- **Rectangle calculator:** panels and packs for one rectangular room, without
+  reusing offcuts. It does not use the floor plan yet.
+
 The full description and the plan are in [IDEA.md](IDEA.md).
 
 ## Requirements
@@ -61,7 +66,10 @@ Start with the tests, which show how each part behaves.
 | 2. Room, pattern, placing panels | `room.rs`, `pattern.rs`, `geometry.rs`, `layout.rs` | `crates/core/tests/straight_layout.rs` |
 | 3. Counting packs | `summary.rs` | `crates/core/tests/summary.rs` |
 | 4. Reading the form | `crates/app/src/calculation.rs` | `crates/app/src/calculation/tests.rs` |
-| 5. The page and drawing | `app.rs`, `preview.rs` | |
+| 5. Calculator screen | `calculator.rs`, `preview.rs` | |
+| 6. Floor plan rules | `crates/core/src/plan.rs` | `crates/core/tests/plan.rs` |
+| 7. What the editor does | `crates/app/src/plan_editor/state.rs`, `snap.rs`, `view.rs` | `tests.rs` in the folder named after each |
+| 8. Editor screen | `plan_editor.rs`, `canvas.rs`, `sidebar.rs` | |
 
 `cargo doc --open` shows the code comments as web pages.
 

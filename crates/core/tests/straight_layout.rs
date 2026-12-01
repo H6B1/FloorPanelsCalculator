@@ -169,3 +169,21 @@ fn impossible_rooms_and_patterns_are_rejected() {
         Err(PatternError::InvalidOffset)
     );
 }
+
+#[test]
+fn offsets_can_be_given_from_the_previous_row() {
+    let from_steps = StraightPattern::from_steps(&[0.0, 345.0, 310.0]).unwrap();
+
+    assert_eq!(from_steps.positions_mm(), [0.0, 345.0, 655.0]);
+    assert_eq!(
+        from_steps,
+        StraightPattern::new(vec![0.0, 345.0, 655.0]).unwrap()
+    );
+    // The fourth row starts the list again; the steps do not keep adding up.
+    assert_eq!(from_steps.offset_for_row(3), 0.0);
+}
+
+#[test]
+fn empty_steps_are_rejected() {
+    assert_eq!(StraightPattern::from_steps(&[]), Err(PatternError::NoRows));
+}

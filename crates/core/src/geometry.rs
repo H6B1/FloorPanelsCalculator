@@ -1,12 +1,59 @@
-//! Basic shapes.
-//!
-//! Only rectangles so far. Rooms with other angles come with the floor plan editor.
+//! Basic shapes: points, wall segments and rectangles.
 
 /// Lengths closer than this are treated as equal.
 ///
 /// Decimal numbers are not stored exactly, so without a tolerance a rounding
 /// error could create an extra, invisibly thin panel.
 pub(crate) const EPSILON_MM: f64 = 1e-6;
+
+/// A position on the plan.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Point {
+    /// Distance to the right.
+    pub x: f64,
+    /// Distance downwards.
+    pub y: f64,
+}
+
+impl Point {
+    /// Creates a point.
+    pub fn new(x: f64, y: f64) -> Self {
+        Self { x, y }
+    }
+
+    /// Straight-line distance to `other`.
+    pub fn distance(self, other: Point) -> f64 {
+        (other.x - self.x).hypot(other.y - self.y)
+    }
+}
+
+/// Shortest distance from `point` to the line segment between `a` and `b`.
+pub fn distance_to_segment(point: Point, a: Point, b: Point) -> f64 {
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    let length_squared = dx * dx + dy * dy;
+    if length_squared == 0.0 {
+        return point.distance(a);
+    }
+    // How far along the segment the closest point is: 0 is `a`, 1 is `b`.
+    let t = (((point.x - a.x) * dx + (point.y - a.y) * dy) / length_squared).clamp(0.0, 1.0);
+    point.distance(Point::new(a.x + t * dx, a.y + t * dy))
+}
+
+/// True if the segments `a`-`b` and `c`-`d` cross, or come within `tolerance`.
+pub fn segments_touch(a: Point, b: Point, c: Point, d: Point, tolerance: f64) -> bool {
+    // Positive on one side of the line from `from` to `to`, negative on the other.
+    let side = |from: Point, to: Point, p: Point| {
+        (to.x - from.x) * (p.y - from.y) - (to.y - from.y) * (p.x - from.x)
+    };
+    // They cross if each segment has its two ends on opposite sides of the other.
+    let cross = side(a, b, c) * side(a, b, d) < 0.0 && side(c, d, a) * side(c, d, b) < 0.0;
+
+    cross
+        || distance_to_segment(c, a, b) < tolerance
+        || distance_to_segment(d, a, b) < tolerance
+        || distance_to_segment(a, c, d) < tolerance
+        || distance_to_segment(b, c, d) < tolerance
+}
 
 /// A rectangle whose sides are parallel to the X and Y axes.
 ///

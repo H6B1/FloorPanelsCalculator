@@ -4,6 +4,15 @@
 
 use floor_core::{Layout, PanelSpec, Room, StraightPattern, Summary, Warning, lay_straight};
 
+/// What the numbers in the row offsets field are measured from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OffsetMode {
+    /// Each number is measured from the row above it.
+    FromPreviousRow,
+    /// Each number is measured from the left side of the floor, like row 1.
+    FromFirstRow,
+}
+
 /// The form exactly as typed. Everything is text until it has been checked.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FormValues {
@@ -14,6 +23,7 @@ pub struct FormValues {
     pub panel_width: String,
     pub panels_per_pack: String,
     pub row_offsets: String,
+    pub offset_mode: OffsetMode,
     pub spare_percent: String,
     pub min_piece: String,
     pub min_row_width: String,
@@ -30,7 +40,8 @@ impl Default for FormValues {
             panel_length: text("1285"),
             panel_width: text("192"),
             panels_per_pack: text("8"),
-            row_offsets: text("0 345 655"),
+            row_offsets: text("0 345 310"),
+            offset_mode: OffsetMode::FromPreviousRow,
             spare_percent: text("5"),
             min_piece: text("300"),
             min_row_width: text("50"),
@@ -44,6 +55,7 @@ pub struct Calculation {
     pub room: Room,
     pub panel: PanelSpec,
     pub layout: Layout,
+    pub pattern: StraightPattern,
     pub summary: Summary,
     pub warnings: Vec<Warning>,
 }
@@ -67,8 +79,12 @@ pub fn calculate(form: &FormValues) -> Result<Calculation, String> {
     )
     .map_err(|error| error.to_string())?;
 
-    let pattern = StraightPattern::new(number_list("Row offsets", &form.row_offsets)?)
-        .map_err(|error| error.to_string())?;
+    let offsets = number_list("Row offsets", &form.row_offsets)?;
+    let pattern = match form.offset_mode {
+        OffsetMode::FromPreviousRow => StraightPattern::from_steps(&offsets),
+        OffsetMode::FromFirstRow => StraightPattern::new(offsets),
+    }
+    .map_err(|error| error.to_string())?;
 
     let min_piece = limit("Minimum end piece", &form.min_piece)?;
     let min_row_width = limit("Minimum row width", &form.min_row_width)?;
@@ -83,13 +99,14 @@ pub fn calculate(form: &FormValues) -> Result<Calculation, String> {
         room,
         panel,
         layout,
+        pattern,
         summary,
         warnings,
     })
 }
 
 /// Reads a number. Both `34.5` and `34,5` are accepted.
-fn number(name: &str, text: &str) -> Result<f64, String> {
+pub fn number(name: &str, text: &str) -> Result<f64, String> {
     text.trim()
         .replace(',', ".")
         .parse()

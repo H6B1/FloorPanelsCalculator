@@ -51,6 +51,28 @@ impl StraightPattern {
         Ok(Self { row_offsets_mm })
     }
 
+    /// Creates a pattern where each number is measured from the **previous**
+    /// row. The first number is measured from the left side of the floor.
+    ///
+    /// `[0, 345, 310]` gives joints at 0, 345 and 655 mm. After the last row
+    /// the list starts again at the first position.
+    pub fn from_steps(steps_mm: &[f64]) -> Result<Self, PatternError> {
+        let mut position = 0.0;
+        let positions = steps_mm
+            .iter()
+            .map(|step| {
+                position += step;
+                position
+            })
+            .collect();
+        Self::new(positions)
+    }
+
+    /// The joint position of each row in one repeat.
+    pub fn positions_mm(&self) -> &[f64] {
+        &self.row_offsets_mm
+    }
+
     /// The offset of a row. Rows are numbered from 0, and the list repeats.
     pub fn offset_for_row(&self, row: usize) -> f64 {
         // `%` is the remainder, so with 3 offsets row 3 uses offset 0 again.

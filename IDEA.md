@@ -1,6 +1,6 @@
 # Floor Panels Calculator: specification
 
-Status: **draft v0.5** (milestone 1)
+Status: **draft v0.5** (milestone 2)
 
 Proposals from v0.3 were accepted on 2026-11-30. Open points are in section 16.
 
@@ -109,6 +109,8 @@ it continues from there.
 ### Reference example
 
 A 3-row pattern; each offset is relative to the previous row, in the same direction:
+
+Offsets can be entered **from the previous row** or **from the first row**.
 
 | Row | Joint position |
 |-----|----------------|

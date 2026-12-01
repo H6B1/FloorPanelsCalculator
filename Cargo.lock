@@ -342,6 +342,7 @@ dependencies = [
  "console_error_panic_hook",
  "floor-core",
  "leptos",
+ "web-sys",
 ]
 
 [[package]]

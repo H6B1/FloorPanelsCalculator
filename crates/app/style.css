@@ -1,4 +1,4 @@
-/* Basic styling for the preview. */
+/* Basic styling. */
 :root {
   color-scheme: light dark;
   font-family: system-ui, sans-serif;
@@ -11,8 +11,12 @@ body {
   padding: 1rem;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 /* Form and results side by side; stacked on narrow screens. */
-main {
+.columns {
   display: grid;
   grid-template-columns: minmax(16rem, 20rem) 1fr;
   gap: 1.5rem;
@@ -20,7 +24,7 @@ main {
 }
 
 @media (max-width: 45rem) {
-  main {
+  .columns {
     grid-template-columns: 1fr;
   }
 }
@@ -31,9 +35,26 @@ fieldset {
 
 label {
   display: flex;
-  justify-content: space-between;
+  align-items: center;
   gap: 0.5rem;
   margin-bottom: 0.25rem;
+}
+
+/* The label text takes the free space, so inputs and units line up. */
+label > span:first-child {
+  flex: 1;
+}
+
+.unit {
+  width: 1.75rem;
+}
+
+.choice {
+  justify-content: flex-start;
+}
+
+.choice input {
+  width: auto;
 }
 
 input {
@@ -83,4 +104,108 @@ input {
   fill: none;
   stroke: currentcolor;
   stroke-width: 3px;
+}
+
+.toolbar,
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.toolbar .gap {
+  width: 1rem;
+}
+
+button {
+  font: inherit;
+}
+
+button[aria-pressed="true"] {
+  background: #2b5f9e;
+  color: white;
+}
+
+/* Keeps its height when empty, so the drawing does not jump. */
+p.error {
+  min-height: 1.5em;
+  margin: 0.5rem 0;
+}
+
+small {
+  display: block;
+  margin-bottom: 0.25rem;
+}
+
+input.name {
+  width: 10rem;
+}
+
+.opening {
+  border-top: 1px solid gray;
+  margin: 0.5rem 0;
+  padding-top: 0.25rem;
+}
+
+/* The floor plan. The shape must match ASPECT in plan_editor/view.rs. */
+.canvas {
+  width: 100%;
+  aspect-ratio: 10 / 7;
+  border: 1px solid gray;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+
+.canvas * {
+  vector-effect: non-scaling-stroke;
+}
+
+.canvas .grid {
+  fill: none;
+  stroke: rgb(128 128 128 / 30%);
+}
+
+/* Lines inside the grid pattern are measured in millimetres. */
+.canvas pattern .grid {
+  vector-effect: none;
+  stroke-width: 12;
+}
+
+.canvas .room {
+  fill: rgb(217 185 140 / 30%);
+  stroke: currentcolor;
+  stroke-width: 3px;
+}
+
+.canvas .door {
+  stroke: #e07b00;
+  stroke-width: 8px;
+}
+
+.canvas .window {
+  stroke: #1e88e5;
+  stroke-width: 8px;
+}
+
+.canvas .draft {
+  fill: none;
+  stroke: #2b5f9e;
+  stroke-width: 2px;
+  stroke-dasharray: 6 4;
+}
+
+.canvas .corner {
+  fill: #2b5f9e;
+}
+
+/* An outline in the background colour keeps text readable over lines. */
+.canvas .label {
+  fill: currentcolor;
+  stroke: Canvas;
+  paint-order: stroke;
+  text-anchor: middle;
+  dominant-baseline: middle;
+  vector-effect: none;
+  pointer-events: none;
 }

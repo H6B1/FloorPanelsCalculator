@@ -61,3 +61,23 @@ fn negative_minimums_are_rejected() {
         Err(String::from("Minimum end piece: enter zero or more."))
     );
 }
+
+#[test]
+fn the_offset_mode_decides_how_the_numbers_are_read() {
+    let joints = |mode, text: &str| {
+        let values = form(|f| {
+            f.offset_mode = mode;
+            f.row_offsets = String::from(text);
+        });
+        calculate(&values).unwrap().pattern.positions_mm().to_vec()
+    };
+
+    assert_eq!(
+        joints(OffsetMode::FromPreviousRow, "0 310 345"),
+        [0.0, 310.0, 655.0]
+    );
+    assert_eq!(
+        joints(OffsetMode::FromFirstRow, "0 310 655"),
+        [0.0, 310.0, 655.0]
+    );
+}
