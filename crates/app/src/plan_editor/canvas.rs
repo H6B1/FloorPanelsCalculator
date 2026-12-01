@@ -5,8 +5,9 @@ use leptos::prelude::*;
 use leptos::{ev, svg};
 
 use super::snap::{angle, snap};
-use super::state::{EditorState, Tool};
+use super::state::{EditorState, Handle, OpeningInput, Tool};
 use super::view::ViewBox;
+use crate::preview::{point_list, swing_path};
 
 /// One step of the mouse wheel changes the zoom by this factor.
 const WHEEL_ZOOM: f64 = 1.15;
@@ -15,8 +16,8 @@ const WHEEL_ZOOM: f64 = 1.15;
 pub fn Canvas(
     editor: RwSignal<EditorState>,
     view_box: RwSignal<ViewBox>,
-    /// Width used for a new door or window, if the text is a number.
-    opening_width: Signal<Option<f64>>,
+    /// Settings of the door and window tools, if the typed text is valid.
+    opening_input: Signal<Option<OpeningInput>>,
 ) -> impl IntoView {
     // A reference to the SVG element, to ask the browser where it is on screen.
     let element = NodeRef::<svg::Svg>::new();
@@ -39,28 +40,32 @@ pub fn Canvas(
             return;
         };
         event.prevent_default();
+        // Keeps receiving the mouse during a drag, even outside the drawing
+        // area. An error only means that this convenience is not available.
+        let capture = || {
+            if let Some(svg) = element.get() {
+                let _ = svg.set_pointer_capture(event.pointer_id());
+            }
+        };
         if event.button() == 0 {
             // Left button: use the tool.
             let view = view_box.get_untracked();
-            let Some(width) = opening_width.get_untracked() else {
-                editor.update(|e| e.message = Some(String::from("Enter a width.")));
+            let point = view.to_plan(x, y);
+            if editor.with_untracked(|e| e.tool) == Tool::Move {
+                capture();
+                editor.update(|e| e.begin_drag(point, view.tolerance()));
+                return;
+            }
+            let Some(input) = opening_input.get_untracked() else {
+                editor.update(|e| {
+                    e.message = Some(String::from("Check the numbers of the tool."));
+                });
                 return;
             };
-            editor.update(|e| {
-                e.click(
-                    view.to_plan(x, y),
-                    view.tolerance(),
-                    event.shift_key(),
-                    width,
-                )
-            });
+            editor.update(|e| e.click(point, view.tolerance(), event.shift_key(), input));
         } else {
             // Right or middle button: start dragging the picture.
-            if let Some(svg) = element.get() {
-                // Keeps receiving the mouse even outside the drawing area. An
-                // error only means that this convenience is not available.
-                let _ = svg.set_pointer_capture(event.pointer_id());
-            }
+            capture();
             drag.set(Some((x, y)));
         }
     };
@@ -75,6 +80,9 @@ pub fn Canvas(
         } else {
             let view = view_box.get_untracked();
             let raw = view.to_plan(x, y);
+            if editor.with_untracked(|e| e.dragging().is_some()) {
+                editor.update(|e| e.drag_to(raw, view.tolerance(), event.shift_key()));
+            }
             let point = editor.with_untracked(|e| match e.tool {
                 Tool::Draw => snap(
                     raw,
@@ -83,7 +91,7 @@ pub fn Canvas(
                     view.tolerance(),
                     event.shift_key(),
                 ),
-                Tool::Opening(_) => raw,
+                Tool::Move | Tool::Opening(_) => raw,
             });
             mouse.set(Some(point));
         }
@@ -101,18 +109,26 @@ pub fn Canvas(
         }
     };
 
+    let release = move |_: ev::PointerEvent| {
+        drag.set(None);
+        if editor.with_untracked(|e| e.dragging().is_some()) {
+            editor.update(EditorState::end_drag);
+        }
+    };
+
     view! {
         <svg
             node_ref=element
             class="canvas"
+            class:moving=move || editor.with(|e| e.tool == Tool::Move)
             viewBox=move || {
                 let v = view_box.get();
                 format!("{} {} {} {}", v.x, v.y, v.width, v.height())
             }
             on:pointerdown=pointer_down
             on:pointermove=pointer_move
-            on:pointerup=move |_| drag.set(None)
-            on:pointercancel=move |_| drag.set(None)
+            on:pointerup=release
+            on:pointercancel=release
             on:pointerleave=move |_| mouse.set(None)
             on:wheel=wheel
             on:contextmenu=|event| event.prevent_default()
@@ -140,6 +156,18 @@ pub fn Canvas(
             {move || {
                 let size = view_box.get().text_size();
                 editor.with(|e| draw_draft(e, mouse.get(), size))
+            }}
+            {move || {
+                let view = view_box.get();
+                let input = opening_input.get();
+                editor
+                    .with(|e| {
+                        draw_opening_preview(e, mouse.get()?, input?, view)
+                    })
+            }}
+            {move || {
+                let view = view_box.get();
+                editor.with(|e| draw_handles(e, mouse.get(), view))
             }}
         </svg>
     }
@@ -177,7 +205,11 @@ fn draw_room(room: &PlanRoom, size: f64) -> impl IntoView + use<> {
                 OpeningKind::Door => "door",
                 OpeningKind::Window => "window",
             };
-            Some(view! { <line class=class x1=from.x y1=from.y x2=to.x y2=to.y /> })
+            let arc = room.swing(opening).map(|s| swing_path(&s));
+            Some(view! {
+                <path class=format!("swing {class}") d=arc />
+                <line class=class x1=from.x y1=from.y x2=to.x y2=to.y />
+            })
         })
         .collect_view();
 
@@ -218,13 +250,109 @@ fn draw_draft(editor: &EditorState, mouse: Option<Point>, size: f64) -> impl Int
     }
 }
 
-/// Points in the form SVG expects: "x,y x,y".
-fn point_list(points: &[Point]) -> String {
-    points
-        .iter()
-        .map(|p| format!("{},{}", p.x, p.y))
-        .collect::<Vec<_>>()
-        .join(" ")
+/// The door or window that a click would create, with its distance to both
+/// corners of the wall. The closer distance is emphasised.
+fn draw_opening_preview(
+    editor: &EditorState,
+    mouse: Point,
+    input: OpeningInput,
+    view: ViewBox,
+) -> Option<impl IntoView + use<>> {
+    let Tool::Opening(kind) = editor.tool else {
+        return None;
+    };
+    let placement = editor.placement(kind, mouse, view.tolerance(), input)?;
+    let opening = placement.opening;
+    let room = editor.plan.rooms().get(placement.room)?;
+    let wall = room.wall(opening.wall)?;
+    let arc = room.swing(&opening).map(|s| swing_path(&s));
+    // Try it on a copy of the plan to know whether it is allowed.
+    let allowed = editor
+        .plan
+        .clone()
+        .add_opening(placement.room, opening)
+        .is_ok();
+
+    let end = opening.offset_mm + opening.width_mm;
+    let (from, to) = (wall.point_at(opening.offset_mm), wall.point_at(end));
+    let class = if allowed { "preview-ok" } else { "preview-bad" };
+
+    // Labels are placed a little to the side of the wall, so that they do not
+    // cover the wall length.
+    let size = view.text_size();
+    let normal = wall.normal();
+    let beside = |p: Point| Point::new(p.x + normal.x * size * 1.4, p.y + normal.y * size * 1.4);
+    let before = opening.offset_mm;
+    let after = wall.length() - end;
+    let distance = |value: f64, along: f64, closest: bool| {
+        let class = if closest { "label closest" } else { "label" };
+        let at = beside(wall.point_at(along));
+        view! {
+            <text class=class x=at.x y=at.y font-size=size stroke-width=size * 0.25>
+                {format!("{:.0}", value.max(0.0))}
+            </text>
+        }
+    };
+
+    Some(view! {
+        <path class=format!("swing {class}") d=arc />
+        <line class=class x1=from.x y1=from.y x2=to.x y2=to.y />
+        {distance(before, before / 2.0, before <= after)}
+        {distance(after, end + after / 2.0, after < before)}
+    })
+}
+
+/// With the move tool: dots on all corners, and a highlight on what the mouse
+/// would pick up or is dragging.
+fn draw_handles(
+    editor: &EditorState,
+    mouse: Option<Point>,
+    view: ViewBox,
+) -> Option<impl IntoView + use<>> {
+    if editor.tool != Tool::Move {
+        return None;
+    }
+    let radius = view.text_size() * 0.35;
+    let active = editor
+        .dragging()
+        .or_else(|| editor.handle_at(mouse?, view.tolerance()));
+
+    let dots = editor
+        .corners()
+        .into_iter()
+        .map(|p| view! { <circle class="handle" cx=p.x cy=p.y r=radius /> })
+        .collect_view();
+
+    let highlight = active.and_then(|handle| {
+        let rooms = editor.plan.rooms();
+        let line = |a: Point, b: Point| {
+            view! { <line class="active" x1=a.x y1=a.y x2=b.x y2=b.y /> }.into_any()
+        };
+        Some(match handle {
+            Handle::Corner { room, corner } => {
+                let p = *rooms.get(room)?.corners().get(corner)?;
+                view! { <circle class="active-corner" cx=p.x cy=p.y r=radius * 1.8 /> }.into_any()
+            }
+            Handle::Wall { room, wall } => {
+                let wall = rooms.get(room)?.wall(wall)?;
+                line(wall.start, wall.end)
+            }
+            Handle::Opening { room, index } => {
+                let room = rooms.get(room)?;
+                let opening = room.openings().get(index)?;
+                let wall = room.wall(opening.wall)?;
+                line(
+                    wall.point_at(opening.offset_mm),
+                    wall.point_at(opening.offset_mm + opening.width_mm),
+                )
+            }
+        })
+    });
+
+    Some(view! {
+        {highlight}
+        {dots}
+    })
 }
 
 /// Text centred on a point.

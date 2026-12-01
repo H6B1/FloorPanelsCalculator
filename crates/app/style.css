@@ -75,9 +75,80 @@ input {
   font-weight: 600;
 }
 
-.error,
-.warnings {
+.error {
   color: light-dark(#a40000, #ff8a80);
+}
+
+/* The warning sign sits at the end of the totals; its list floats above the
+   page, so nothing moves when it opens. */
+.summary {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.warnings {
+  position: relative;
+  margin-left: auto;
+}
+
+.warnings button {
+  padding: 0.25rem 0.75rem;
+  border: 1px solid #c77700;
+  border-radius: 1rem;
+  background: rgb(255 170 0 / 18%);
+  color: inherit;
+  font-size: 1.25rem;
+  cursor: pointer;
+}
+
+/* The list is a card in the warning colour: tinted, with a thick border and a
+   small arrow pointing at the sign. */
+.warnings .popup {
+  --warning: #c77700;
+  display: none;
+  position: absolute;
+  top: calc(100% + 0.5rem);
+  right: 0;
+  z-index: 1;
+  width: max-content;
+  max-width: min(28rem, 80vw);
+  max-height: 20rem;
+  overflow-y: auto;
+  padding: 0.5rem 1rem 0.5rem 0.75rem;
+  border: 2px solid var(--warning);
+  border-left-width: 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, #ffaa00 14%, Canvas);
+  box-shadow: 0 6px 16px rgb(0 0 0 / 25%);
+}
+
+/* Invisible bridge, so the mouse can travel from the sign to the card. */
+.warnings .popup::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  width: 100%;
+  height: 0.75rem;
+}
+
+.warnings .popup strong {
+  color: var(--warning);
+}
+
+.warnings .popup ul {
+  margin: 0.25rem 0 0;
+  padding-left: 1.25rem;
+}
+
+.warnings .popup li::marker {
+  color: var(--warning);
+}
+
+.warnings:hover .popup,
+.warnings.open .popup {
+  display: block;
 }
 
 /* The drawing. Line widths stay the same however much it is scaled. */
@@ -86,7 +157,7 @@ input {
   max-height: 75vh;
 }
 
-.preview rect {
+.preview * {
   vector-effect: non-scaling-stroke;
 }
 
@@ -208,4 +279,105 @@ input.name {
   dominant-baseline: middle;
   vector-effect: none;
   pointer-events: none;
+}
+
+.canvas.moving {
+  cursor: grab;
+}
+
+.canvas .handle {
+  fill: #2b5f9e;
+}
+
+.canvas .active {
+  stroke: #2b5f9e;
+  stroke-width: 7px;
+  stroke-opacity: 0.6;
+}
+
+.canvas .active-corner {
+  fill: #2b5f9e;
+  fill-opacity: 0.5;
+}
+
+.canvas .preview-ok,
+.canvas .preview-bad {
+  stroke-width: 8px;
+  stroke-opacity: 0.7;
+}
+
+.canvas .preview-ok {
+  stroke: #2e9e44;
+}
+
+.canvas .preview-bad {
+  stroke: #d32f2f;
+}
+
+.canvas .label.closest {
+  fill: #2e9e44;
+  font-weight: 700;
+}
+
+.preview .door {
+  stroke: #e07b00;
+  stroke-width: 6px;
+}
+
+.preview .window {
+  stroke: #1e88e5;
+  stroke-width: 6px;
+}
+
+.toolbar .spacer {
+  flex: 1;
+}
+
+/* A link and a file chooser that look like the other buttons. */
+.file,
+a.button {
+  display: inline-block;
+  margin: 0;
+  padding: 1px 6px;
+  border: 1px solid gray;
+  border-radius: 3px;
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+/* Hidden but still reachable with the keyboard. */
+.file input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.file:focus-within {
+  outline: 2px solid #2b5f9e;
+}
+
+select {
+  width: 7.5rem;
+  margin-right: 2.25rem;
+  font: inherit;
+}
+
+table {
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 0.1rem 1rem 0.1rem 0;
+  text-align: left;
+}
+
+/* The quarter circle showing how a door or window opens. It follows the more
+   general door, window and preview rules, so it stays thin. */
+.canvas path.swing,
+.preview path.swing {
+  fill: none;
+  stroke-width: 1.5px;
 }

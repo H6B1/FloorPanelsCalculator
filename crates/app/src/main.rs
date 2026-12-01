@@ -3,19 +3,21 @@
 //! The program starts in `main`, which places the [`App`] component on the web
 //! page. The other modules are:
 //!
-//! - `app`: the title and the choice of screen.
+//! - `app`: the project, file buttons and the choice of screen.
 //! - `plan_editor`: drawing rooms, doors and windows.
-//! - `calculator`: the form and results of the rectangle calculator.
-//! - `calculation`: turns the typed text into a result, using `floor-core`.
+//! - `panels`: the product form and the results.
+//! - `calculation`: turns the typed text into engine settings.
 //! - `preview`: the drawing of the calculated floor.
+//! - `storage`: saving in the browser and in files.
 //! - `field`: a shared input.
 
 mod app;
 mod calculation;
-mod calculator;
 mod field;
+mod panels;
 mod plan_editor;
 mod preview;
+mod storage;
 
 use app::App;
 

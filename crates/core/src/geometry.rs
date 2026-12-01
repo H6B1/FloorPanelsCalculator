@@ -1,5 +1,7 @@
 //! Basic shapes: points, wall segments and rectangles.
 
+use serde::{Deserialize, Serialize};
+
 /// Lengths closer than this are treated as equal.
 ///
 /// Decimal numbers are not stored exactly, so without a tolerance a rounding
@@ -7,7 +9,7 @@
 pub(crate) const EPSILON_MM: f64 = 1e-6;
 
 /// A position on the plan.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Point {
     /// Distance to the right.
     pub x: f64,
@@ -21,10 +23,23 @@ impl Point {
         Self { x, y }
     }
 
+    /// The point rounded to a thousandth of a millimetre, which removes
+    /// leftovers such as 4.999999999 after calculations.
+    pub fn tidy(self) -> Self {
+        let round = |value: f64| (value * 1000.0).round() / 1000.0;
+        Self::new(round(self.x), round(self.y))
+    }
+
     /// Straight-line distance to `other`.
     pub fn distance(self, other: Point) -> f64 {
         (other.x - self.x).hypot(other.y - self.y)
     }
+}
+
+/// Turns a point around (0, 0). Positive angles turn clockwise on screen.
+pub fn rotate(point: Point, degrees: f64) -> Point {
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    Point::new(point.x * cos - point.y * sin, point.x * sin + point.y * cos).tidy()
 }
 
 /// Shortest distance from `point` to the line segment between `a` and `b`.

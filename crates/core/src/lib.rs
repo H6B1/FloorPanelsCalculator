@@ -5,28 +5,34 @@
 //!
 //! All lengths are in **millimetres**.
 //!
-//! The calculation goes in this order:
+//! [`estimate()`] does the whole calculation from a [`Plan`] and [`Settings`]:
 //!
-//! 1. Describe the product ([`PanelSpec`]), the room ([`Room`]) and the pattern
-//!    ([`StraightPattern`]).
-//! 2. [`lay_straight`] places panel objects on the floor and returns a [`Layout`].
-//! 3. [`Summary::new`] counts panels and packs.
+//! 1. For every room, [`Floor::new`] takes away the wall gap.
+//! 2. [`lay_straight`] places panel objects on it and cuts them to its shape.
+//! 3. [`Summary::new`] counts spares and packs.
 //!
-//! The [`Plan`] describes rooms of any shape. The calculation does not use it
-//! yet: [`lay_straight`] still works on a rectangular [`Room`].
+//! A [`Project`] is a plan with its settings, as saved to a file.
 
+pub mod estimate;
+pub mod floor;
 pub mod geometry;
 pub mod layout;
 pub mod panel;
 pub mod pattern;
 pub mod plan;
-pub mod room;
+pub mod project;
+pub mod settings;
 pub mod summary;
 
-pub use geometry::{Point, Rect, distance_to_segment, segments_touch};
-pub use layout::{Layout, LayoutError, MAX_PANELS, PlacedPanel, Warning, lay_straight};
+pub use estimate::{Estimate, EstimateError, RoomEstimate, estimate};
+pub use floor::{Floor, FloorError};
+pub use geometry::{Point, Rect, distance_to_segment, rotate, segments_touch};
+pub use layout::{Layout, LayoutError, MAX_PANELS, Piece, PlacedPanel, Warning, lay_straight};
 pub use panel::{PanelSpec, PanelSpecError};
 pub use pattern::{PatternError, StraightPattern};
-pub use plan::{MIN_WALL_MM, Opening, OpeningKind, Plan, PlanError, PlanRoom, Wall, WallHit};
-pub use room::{Room, RoomError};
+pub use plan::{
+    MIN_WALL_MM, Opening, OpeningKind, Plan, PlanError, PlanRoom, Swing, Wall, WallHit,
+};
+pub use project::{PROJECT_VERSION, Project, ProjectError};
+pub use settings::{OffsetMode, Price, PriceUnit, Settings};
 pub use summary::{Summary, SummaryError};

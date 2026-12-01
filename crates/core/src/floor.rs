@@ -1,0 +1,129 @@
+//! The area of one room that panels cover.
+
+use std::fmt;
+
+use geo::algorithm::buffer::{BufferStyle, LineJoin};
+use geo::{Area, Buffer, LineString, MultiPolygon, Polygon};
+
+use crate::geometry::{Point, Rect, rotate};
+
+/// The area to be covered with panels: a room minus the gap along its walls.
+///
+/// It is stored in **pattern coordinates**, in which rows of panels always run
+/// from left to right. To get there the room is turned by minus the row
+/// direction. Turning a point back by the row direction returns it to the plan.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Floor {
+    area: MultiPolygon<f64>,
+    bounds: Rect,
+    direction_deg: f64,
+}
+
+/// Why a [`Floor`] could not be created.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FloorError {
+    /// The gap is negative or not a number.
+    InvalidWallGap,
+    /// The row direction is not a number.
+    InvalidDirection,
+    /// The wall gaps leave no space for panels.
+    NoSpaceForPanels,
+}
+
+impl fmt::Display for FloorError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let message = match self {
+            Self::InvalidWallGap => "Wall gap cannot be negative.",
+            Self::InvalidDirection => "Row direction must be a number.",
+            Self::NoSpaceForPanels => "The wall gaps leave no space for panels.",
+        };
+        f.write_str(message)
+    }
+}
+
+impl Floor {
+    /// Creates the floor of a room with the given corners.
+    ///
+    /// `direction_deg` is the direction of the rows on the plan: 0 is left to
+    /// right, 90 is top to bottom.
+    pub fn new(
+        corners: &[Point],
+        wall_gap_mm: f64,
+        direction_deg: f64,
+    ) -> Result<Self, FloorError> {
+        if !wall_gap_mm.is_finite() || wall_gap_mm < 0.0 {
+            return Err(FloorError::InvalidWallGap);
+        }
+        if !direction_deg.is_finite() {
+            return Err(FloorError::InvalidDirection);
+        }
+        let outline: Vec<(f64, f64)> = corners
+            .iter()
+            .map(|&corner| {
+                let turned = rotate(corner, -direction_deg);
+                (turned.x, turned.y)
+            })
+            .collect();
+        let room = Polygon::new(LineString::from(outline), Vec::new());
+
+        // A "buffer" with a negative distance moves every wall inwards.
+        let area = if wall_gap_mm > 0.0 {
+            let style = BufferStyle::new(-wall_gap_mm).line_join(LineJoin::Miter(0.1));
+            room.buffer_with_style(style)
+        } else {
+            MultiPolygon::new(vec![room])
+        };
+        if area.unsigned_area() < 1.0 {
+            return Err(FloorError::NoSpaceForPanels);
+        }
+        let bounds = bounds_of(
+            area.0
+                .iter()
+                .flat_map(|polygon| polygon.exterior().points())
+                .map(|p| Point::new(p.x(), p.y()).tidy()),
+        )
+        .ok_or(FloorError::NoSpaceForPanels)?;
+
+        Ok(Self {
+            area,
+            bounds,
+            direction_deg,
+        })
+    }
+
+    /// The smallest rectangle around the floor, in pattern coordinates.
+    pub fn bounds(&self) -> Rect {
+        self.bounds
+    }
+
+    /// Direction of the rows on the plan, in degrees.
+    pub fn direction_deg(&self) -> f64 {
+        self.direction_deg
+    }
+
+    /// Area in square millimetres.
+    pub fn area_mm2(&self) -> f64 {
+        self.area.unsigned_area()
+    }
+
+    pub(crate) fn shape(&self) -> &MultiPolygon<f64> {
+        &self.area
+    }
+}
+
+/// The smallest rectangle containing all points.
+pub(crate) fn bounds_of(points: impl Iterator<Item = Point>) -> Option<Rect> {
+    let (low, high) = points.fold(None, |found, p| {
+        let (low, high): (Point, Point) = found.unwrap_or((p, p));
+        Some((
+            Point::new(low.x.min(p.x), low.y.min(p.y)),
+            Point::new(high.x.max(p.x), high.y.max(p.y)),
+        ))
+    })?;
+    Some(Rect {
+        x: low.x,
+        y: low.y,
+        length: high.x - low.x,
+        width: high.y - low.y,
+    })
+}

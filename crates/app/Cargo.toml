@@ -10,7 +10,9 @@ license.workspace = true
 floor-core = { path = "../core" }
 console_error_panic_hook = "0.1.7"
 leptos = { version = "0.8", features = ["csr"] }
-web-sys = { version = "0.3.107", features = ["Element", "DomRect", "PointerEvent", "WheelEvent", "MouseEvent"] }
+web-sys = { version = "0.3.107", features = ["Element", "DomRect", "PointerEvent", "WheelEvent", "MouseEvent", "Window", "Storage", "File", "FileList", "Blob", "HtmlInputElement"] }
+js-sys = "0.3.107"
+wasm-bindgen-futures = "0.4.80"
 
 [lints]
 workspace = true

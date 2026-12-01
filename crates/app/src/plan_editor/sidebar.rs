@@ -13,6 +13,7 @@ pub fn ToolPanel(
     editor: RwSignal<EditorState>,
     door_width: RwSignal<String>,
     window_width: RwSignal<String>,
+    from_corner: RwSignal<String>,
 ) -> impl IntoView {
     let wall_length = RwSignal::new(String::from("4000"));
     let wall_angle = RwSignal::new(String::from("0"));
@@ -69,6 +70,19 @@ pub fn ToolPanel(
                 }
                     .into_any()
             }
+            Tool::Move => {
+                view! {
+                    <fieldset>
+                        <legend>"Move"</legend>
+                        <small>
+                            "Drag a corner to reshape a room, or a wall to make the room larger "
+                            "or smaller. Doors and windows can be dragged too. "
+                            "Hold Shift for fine steps."
+                        </small>
+                    </fieldset>
+                }
+                    .into_any()
+            }
             Tool::Opening(kind) => {
                 let (legend, width) = match kind {
                     OpeningKind::Door => ("Add a door", door_width),
@@ -78,7 +92,11 @@ pub fn ToolPanel(
                     <fieldset>
                         <legend>{legend}</legend>
                         <Field label="Width" value=width unit="mm" />
-                        <small>"Click on a wall. Exact positions can be typed below."</small>
+                        <Field label="From closest corner" value=from_corner unit="mm" />
+                        <small>
+                            "Point at a wall to see the preview, then click. "
+                            "Leave the distance empty to follow the mouse."
+                        </small>
                     </fieldset>
                 }
                     .into_any()
@@ -122,7 +140,11 @@ fn room_card(
         .openings()
         .iter()
         .enumerate()
-        .map(|(position, &opening)| opening_row(editor, index, position, opening))
+        .filter_map(|(position, &opening)| {
+            let length = room.wall(opening.wall)?.length();
+            let walls = room.wall_count();
+            Some(opening_row(editor, index, position, opening, length, walls))
+        })
         .collect_view();
 
     view! {
@@ -160,22 +182,30 @@ fn room_card(
 }
 
 /// Position and width of one door or window.
+///
+/// The position can be typed from either neighbouring wall.
 fn opening_row(
     editor: RwSignal<EditorState>,
     room: usize,
     index: usize,
     opening: Opening,
-) -> impl IntoView {
+    wall_length: f64,
+    wall_count: usize,
+) -> impl IntoView + use<> {
     let name = match opening.kind {
         OpeningKind::Door => "Door",
         OpeningKind::Window => "Window",
     };
+    // Wall numbers shown to the user start at 1.
+    let previous = (opening.wall + wall_count - 1) % wall_count + 1;
+    let next = (opening.wall + 1) % wall_count + 1;
+    let after = wall_length - opening.offset_mm - opening.width_mm;
 
     // An input that writes one value of the opening back into the plan.
-    let input = move |title: &'static str, value: f64, apply: fn(&mut Opening, f64)| {
+    let input = move |title: String, value: f64, apply: Change| {
         view! {
             <label>
-                <span>{title}</span>
+                <span>{title.clone()}</span>
                 <input
                     type="text"
                     inputmode="decimal"
@@ -183,10 +213,10 @@ fn opening_row(
                     on:change=move |event| {
                         let text = event_target_value(&event);
                         editor
-                            .update(|e| match number(title, &text) {
+                            .update(|e| match number(&title, &text) {
                                 Ok(typed) => {
                                     let mut changed = opening;
-                                    apply(&mut changed, typed);
+                                    apply(&mut changed, typed, wall_length);
                                     e.edit(|plan| plan.set_opening(room, index, changed));
                                 }
                                 Err(message) => e.message = Some(message),
@@ -198,11 +228,43 @@ fn opening_row(
         }
     };
 
+    // A checkbox that writes a yes/no value of the opening into the plan.
+    let toggle = move |title: &'static str, on: bool, apply: fn(&mut Opening, bool)| {
+        view! {
+            <label class="choice">
+                <input
+                    type="checkbox"
+                    prop:checked=on
+                    on:change=move |event| {
+                        let mut changed = opening;
+                        apply(&mut changed, event_target_checked(&event));
+                        editor
+                            .update(|e| {
+                                e.edit(|plan| plan.set_opening(room, index, changed));
+                            });
+                    }
+                />
+                <span>{title}</span>
+            </label>
+        }
+    };
+
     view! {
         <div class="opening">
             <strong>{format!("{name} on wall {}", opening.wall + 1)}</strong>
-            {input("From corner", opening.offset_mm, |o, v| o.offset_mm = v)}
-            {input("Width", opening.width_mm, |o, v| o.width_mm = v)}
+            {input(
+                format!("From wall {previous}"),
+                opening.offset_mm,
+                |o, typed, _| o.offset_mm = typed,
+            )}
+            {input(
+                format!("From wall {next}"),
+                after,
+                |o, typed, length| o.offset_mm = length - o.width_mm - typed,
+            )}
+            {input(String::from("Width"), opening.width_mm, |o, typed, _| o.width_mm = typed)}
+            {toggle("Hinge on the other side", opening.flip_hinge, |o, on| o.flip_hinge = on)}
+            {toggle("Opens outwards", opening.opens_out, |o, on| o.opens_out = on)}
             <button
                 type="button"
                 on:click=move |_| {
@@ -217,3 +279,6 @@ fn opening_row(
         </div>
     }
 }
+
+/// How a typed number changes an opening, given the length of its wall.
+type Change = fn(&mut Opening, f64, f64);

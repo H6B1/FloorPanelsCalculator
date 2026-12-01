@@ -2,12 +2,17 @@
 
 Work out how many click panels a floor needs.
 
-**Status:** early development (milestone 2).
+**Status:** first usable version (milestone 3).
 
-- **Floor plan:** draw rooms with walls at any angle, add doors and windows.
-  Not saved yet.
-- **Rectangle calculator:** panels and packs for one rectangular room, without
-  reusing offcuts. It does not use the floor plan yet.
+1. **Floor plan:** draw rooms with walls at any angle, drag corners and walls, add
+   doors and windows.
+2. **Panels and price:** panels laid in every room, with offcuts, packs and price.
+
+The project is saved in the browser automatically and can be saved to and opened from
+a file.
+
+Not yet: offcut reuse (the pack count is therefore on the high side), panels running
+through doors, custom, herringbone and chevron patterns.
 
 The full description and the plan are in [IDEA.md](IDEA.md).
 
@@ -56,6 +61,12 @@ cargo test
 | `crates/app`  | Web interface (`floor-app`), built with Leptos                |
 | `IDEA.md`     | Specification and milestones                                  |
 
+## Project files
+
+A project is a JSON file with a format `version`, the floor `plan` and the `settings`.
+All lengths are in millimetres. `crates/core/tests/cases/` holds example projects with
+their expected results; they can be used to check a rewrite in another language.
+
 ## Reading the code
 
 Start with the tests, which show how each part behaves.
@@ -63,13 +74,14 @@ Start with the tests, which show how each part behaves.
 | Step | Code | Tests |
 |------|------|-------|
 | 1. Panel product | `crates/core/src/panel.rs` | `crates/core/tests/panel_spec.rs` |
-| 2. Room, pattern, placing panels | `room.rs`, `pattern.rs`, `geometry.rs`, `layout.rs` | `crates/core/tests/straight_layout.rs` |
-| 3. Counting packs | `summary.rs` | `crates/core/tests/summary.rs` |
-| 4. Reading the form | `crates/app/src/calculation.rs` | `crates/app/src/calculation/tests.rs` |
-| 5. Calculator screen | `calculator.rs`, `preview.rs` | |
-| 6. Floor plan rules | `crates/core/src/plan.rs` | `crates/core/tests/plan.rs` |
-| 7. What the editor does | `crates/app/src/plan_editor/state.rs`, `snap.rs`, `view.rs` | `tests.rs` in the folder named after each |
-| 8. Editor screen | `plan_editor.rs`, `canvas.rs`, `sidebar.rs` | |
+| 2. Floor plan rules | `plan.rs`, `geometry.rs` | `tests/plan.rs` |
+| 3. Floor, pattern, placing panels | `floor.rs`, `pattern.rs`, `layout.rs` | `tests/straight_layout.rs` |
+| 4. Packs and the whole calculation | `summary.rs`, `estimate.rs`, `settings.rs` | `tests/summary.rs`, `tests/cases.rs` |
+| 5. Project files | `project.rs` | `tests/project.rs` |
+| 6. What the editor does | `crates/app/src/plan_editor/state.rs`, `snap.rs`, `view.rs` | `tests.rs` in the folder named after each |
+| 7. Editor screen | `plan_editor.rs`, `canvas.rs`, `sidebar.rs` | |
+| 8. Results screen | `panels.rs`, `preview.rs`, `calculation.rs` | `calculation/tests.rs` |
+| 9. The page and saving | `app.rs`, `storage.rs` | |
 
 `cargo doc --open` shows the code comments as web pages.
 

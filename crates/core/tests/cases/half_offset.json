@@ -1,0 +1,60 @@
+{
+  "description": "Every second row is shifted by half a panel. Price per square metre.",
+  "project": {
+    "version": 1,
+    "plan": {
+      "rooms": [
+        {
+          "name": "Room 1",
+          "corners": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 4010,
+              "y": 0
+            },
+            {
+              "x": 4010,
+              "y": 2010
+            },
+            {
+              "x": 0,
+              "y": 2010
+            }
+          ],
+          "openings": []
+        }
+      ]
+    },
+    "settings": {
+      "panel_length_mm": 1000,
+      "panel_width_mm": 200,
+      "panels_per_pack": 8,
+      "wall_gap_mm": 5,
+      "row_offsets_mm": [
+        0,
+        500
+      ],
+      "offset_mode": "from_first_row",
+      "row_direction_deg": 0,
+      "spare_percent": 5,
+      "min_piece_mm": 300,
+      "min_row_width_mm": 50,
+      "price": {
+        "amount": 50,
+        "per": "square_metre",
+        "currency": "PLN"
+      }
+    }
+  },
+  "expected": {
+    "panels": 45,
+    "cut_panels": 10,
+    "spare_panels": 3,
+    "packs": 6,
+    "floor_area_m2": 8.0,
+    "cost": 480.0
+  }
+}

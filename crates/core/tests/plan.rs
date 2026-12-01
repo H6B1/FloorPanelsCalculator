@@ -23,6 +23,8 @@ fn door(wall: usize, offset_mm: f64, width_mm: f64) -> Opening {
         wall,
         offset_mm,
         width_mm,
+        flip_hinge: false,
+        opens_out: false,
     }
 }
 
@@ -172,4 +174,146 @@ fn the_nearest_wall_is_found_with_the_position_along_it() {
     );
     // The middle of the room is far from every wall.
     assert_eq!(plan.nearest_wall(Point::new(2000.0, 1500.0), 100.0), None);
+}
+
+#[test]
+fn dragging_a_corner_changes_the_two_walls_next_to_it() {
+    let mut plan = plan();
+
+    plan.move_corner(0, 1, Point::new(5000.0, 0.0)).unwrap();
+
+    let room = &plan.rooms()[0];
+    assert_eq!(room.wall(0).unwrap().length(), 5000.0);
+    assert_eq!(room.wall(2).unwrap().length(), 4000.0);
+}
+
+#[test]
+fn a_corner_cannot_be_dragged_across_a_wall() {
+    let mut plan = plan();
+    let before = plan.clone();
+
+    assert_eq!(
+        plan.move_corner(0, 0, Point::new(5000.0, 1500.0)),
+        Err(PlanError::WallsCross)
+    );
+    assert_eq!(plan, before);
+}
+
+#[test]
+fn pushing_a_wall_makes_the_room_larger() {
+    let mut plan = plan();
+
+    // Wall 1 is the right side. It points down, so its normal points left and a
+    // negative distance moves it outwards.
+    plan.move_wall(0, 1, -500.0).unwrap();
+
+    let corners = plan.rooms()[0].corners();
+    assert_eq!(corners[1], Point::new(4500.0, 0.0));
+    assert_eq!(corners[2], Point::new(4500.0, 3000.0));
+}
+
+#[test]
+fn slanted_neighbour_walls_keep_their_direction() {
+    // A trapezoid: the right side leans outwards going down.
+    let mut plan = Plan::default();
+    plan.add_room(room(&[(0.0, 0.0), (2000.0, 0.0), (3000.0, 2000.0), (0.0, 2000.0)]).unwrap());
+
+    // Push the bottom wall 1000 mm further down.
+    plan.move_wall(0, 2, -1000.0).unwrap();
+
+    let corners = plan.rooms()[0].corners();
+    assert_eq!(corners[2], Point::new(3500.0, 3000.0));
+    assert_eq!(corners[3], Point::new(0.0, 3000.0));
+}
+
+#[test]
+fn a_wall_cannot_be_pushed_through_the_opposite_one() {
+    let mut plan = plan();
+
+    assert_eq!(plan.move_wall(0, 1, 4500.0), Err(PlanError::WallsCross));
+}
+
+#[test]
+fn a_door_stays_next_to_the_corner_that_did_not_move() {
+    let mut plan = plan();
+    // 200 mm from the end of the top wall (its right corner).
+    plan.add_opening(0, door(0, 2900.0, 900.0)).unwrap();
+
+    // Move the left corner further left: the wall grows to 5000 mm.
+    plan.move_corner(0, 0, Point::new(-1000.0, 0.0)).unwrap();
+
+    assert_eq!(plan.rooms()[0].openings()[0].offset_mm, 3900.0);
+}
+
+#[test]
+fn a_door_slides_along_a_shrinking_wall_until_it_no_longer_fits() {
+    let mut plan = plan();
+    plan.add_opening(0, door(0, 3000.0, 900.0)).unwrap();
+
+    plan.move_wall(0, 1, 2000.0).unwrap(); // the top wall is now 2000 mm
+    assert_eq!(plan.rooms()[0].openings()[0].offset_mm, 1100.0);
+
+    assert_eq!(plan.move_wall(0, 1, 1500.0), Err(PlanError::OutsideWall));
+}
+
+#[test]
+fn a_door_can_move_to_another_room_or_stay_where_it_was() {
+    let mut plan = plan();
+    plan.add_room(room(&[(5000.0, 0.0), (5500.0, 0.0), (5500.0, 500.0)]).unwrap());
+    plan.add_opening(0, door(0, 100.0, 900.0)).unwrap();
+
+    // Too wide for the small room: the door stays.
+    assert_eq!(
+        plan.move_opening(0, 0, 1, door(0, 0.0, 900.0)),
+        Err(PlanError::OutsideWall)
+    );
+    assert_eq!(plan.rooms()[0].openings().len(), 1);
+
+    plan.move_opening(0, 0, 1, door(0, 0.0, 400.0)).unwrap();
+    assert!(plan.rooms()[0].openings().is_empty());
+    assert_eq!(plan.rooms()[1].openings().len(), 1);
+}
+
+/// The swing of a 900 mm door, 100 mm along the top wall of the 4 m x 3 m room.
+fn top_door_swing(plan: &Plan, change: impl FnOnce(&mut Opening)) -> (Point, Point, Point) {
+    let mut opening = door(0, 100.0, 900.0);
+    change(&mut opening);
+    let swing = plan.rooms()[0].swing(&opening).unwrap();
+    (swing.hinge, swing.closed, swing.open)
+}
+
+#[test]
+fn a_door_opens_into_its_room() {
+    let (hinge, closed, open) = top_door_swing(&plan(), |_| {});
+
+    assert_eq!(hinge, Point::new(100.0, 0.0));
+    assert_eq!(closed, Point::new(1000.0, 0.0));
+    assert_eq!(open, Point::new(100.0, 900.0)); // downwards, into the room
+}
+
+#[test]
+fn the_hinge_can_be_on_the_other_side() {
+    let (hinge, closed, open) = top_door_swing(&plan(), |d| d.flip_hinge = true);
+
+    assert_eq!(hinge, Point::new(1000.0, 0.0));
+    assert_eq!(closed, Point::new(100.0, 0.0));
+    assert_eq!(open, Point::new(1000.0, 900.0));
+}
+
+#[test]
+fn a_door_can_open_outwards() {
+    let (_, _, open) = top_door_swing(&plan(), |d| d.opens_out = true);
+
+    assert_eq!(open, Point::new(100.0, -900.0));
+}
+
+#[test]
+fn inwards_does_not_depend_on_the_drawing_direction() {
+    // The same room, drawn anticlockwise. Its top wall is now the last one.
+    let mut other = Plan::default();
+    other.add_room(room(&[(0.0, 0.0), (0.0, 3000.0), (4000.0, 3000.0), (4000.0, 0.0)]).unwrap());
+
+    let (_, _, open) = top_door_swing(&other, |d| d.wall = 3);
+
+    assert_eq!(open.y, 900.0);
 }

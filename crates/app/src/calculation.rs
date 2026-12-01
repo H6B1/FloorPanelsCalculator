@@ -1,126 +1,106 @@
-//! From the text in the form to a calculated floor.
+//! Between the text typed into the form and the engine's [`Settings`].
 //!
 //! There is no browser code here, so all of it can be tested with `cargo test`.
 
-use floor_core::{Layout, PanelSpec, Room, StraightPattern, Summary, Warning, lay_straight};
+pub use floor_core::{OffsetMode, PriceUnit};
+use floor_core::{Price, Settings};
 
-/// What the numbers in the row offsets field are measured from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OffsetMode {
-    /// Each number is measured from the row above it.
-    FromPreviousRow,
-    /// Each number is measured from the left side of the floor, like row 1.
-    FromFirstRow,
-}
+/// The currency chosen when a project has no price yet.
+pub const DEFAULT_CURRENCY: &str = "EUR";
 
 /// The form exactly as typed. Everything is text until it has been checked.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FormValues {
-    pub room_length: String,
-    pub room_width: String,
-    pub wall_gap: String,
     pub panel_length: String,
     pub panel_width: String,
     pub panels_per_pack: String,
+    pub wall_gap: String,
     pub row_offsets: String,
     pub offset_mode: OffsetMode,
+    pub row_direction: String,
     pub spare_percent: String,
     pub min_piece: String,
     pub min_row_width: String,
+    /// Empty if the price is unknown.
+    pub price: String,
+    pub price_per: PriceUnit,
+    pub currency: String,
 }
 
 impl Default for FormValues {
-    /// The values the form starts with. The panel size is only an example.
     fn default() -> Self {
-        let text = String::from;
+        Self::from_settings(&Settings::default())
+    }
+}
+
+impl FormValues {
+    /// The form that shows the given settings, used after loading a project.
+    pub fn from_settings(settings: &Settings) -> Self {
+        let offsets: Vec<String> = settings
+            .row_offsets_mm
+            .iter()
+            .map(|offset| offset.to_string())
+            .collect();
+        let price = settings.price.as_ref();
+
         Self {
-            room_length: text("4000"),
-            room_width: text("3000"),
-            wall_gap: text("5"),
-            panel_length: text("1285"),
-            panel_width: text("192"),
-            panels_per_pack: text("8"),
-            row_offsets: text("0 345 310"),
-            offset_mode: OffsetMode::FromPreviousRow,
-            spare_percent: text("5"),
-            min_piece: text("300"),
-            min_row_width: text("50"),
+            panel_length: settings.panel_length_mm.to_string(),
+            panel_width: settings.panel_width_mm.to_string(),
+            panels_per_pack: settings.panels_per_pack.to_string(),
+            wall_gap: settings.wall_gap_mm.to_string(),
+            row_offsets: offsets.join(" "),
+            offset_mode: settings.offset_mode,
+            row_direction: settings.row_direction_deg.to_string(),
+            spare_percent: settings.spare_percent.to_string(),
+            min_piece: settings.min_piece_mm.to_string(),
+            min_row_width: settings.min_row_width_mm.to_string(),
+            price: price.map(|p| p.amount.to_string()).unwrap_or_default(),
+            price_per: price.map_or(PriceUnit::Pack, |p| p.per),
+            currency: price.map_or_else(|| DEFAULT_CURRENCY.to_string(), |p| p.currency.clone()),
         }
     }
-}
 
-/// Everything needed to draw and describe the result.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Calculation {
-    pub room: Room,
-    pub panel: PanelSpec,
-    pub layout: Layout,
-    pub pattern: StraightPattern,
-    pub summary: Summary,
-    pub warnings: Vec<Warning>,
-}
-
-/// Checks the form and calculates the floor.
-///
-/// The error is a message for the user. The `?` after a line means: if this step
-/// failed, stop here and return its error.
-pub fn calculate(form: &FormValues) -> Result<Calculation, String> {
-    let room = Room::new(
-        number("Room length", &form.room_length)?,
-        number("Room width", &form.room_width)?,
-        number("Wall gap", &form.wall_gap)?,
-    )
-    .map_err(|error| error.to_string())?;
-
-    let panel = PanelSpec::new(
-        number("Panel length", &form.panel_length)?,
-        number("Panel width", &form.panel_width)?,
-        whole_number("Panels per pack", &form.panels_per_pack)?,
-    )
-    .map_err(|error| error.to_string())?;
-
-    let offsets = number_list("Row offsets", &form.row_offsets)?;
-    let pattern = match form.offset_mode {
-        OffsetMode::FromPreviousRow => StraightPattern::from_steps(&offsets),
-        OffsetMode::FromFirstRow => StraightPattern::new(offsets),
+    /// Reads the numbers. The error is a message naming the wrong field.
+    ///
+    /// Whether the numbers make sense (for example a panel length above zero) is
+    /// checked by the engine.
+    pub fn to_settings(&self) -> Result<Settings, String> {
+        // The `?` after a line means: if this step failed, stop here and return
+        // its error.
+        let price = if self.price.trim().is_empty() {
+            None
+        } else {
+            Some(Price {
+                amount: number("Price", &self.price)?,
+                per: self.price_per,
+                currency: self.currency.clone(),
+            })
+        };
+        Ok(Settings {
+            panel_length_mm: number("Panel length", &self.panel_length)?,
+            panel_width_mm: number("Panel width", &self.panel_width)?,
+            panels_per_pack: whole_number("Panels per pack", &self.panels_per_pack)?,
+            wall_gap_mm: number("Wall gap", &self.wall_gap)?,
+            row_offsets_mm: number_list("Row offsets", &self.row_offsets)?,
+            offset_mode: self.offset_mode,
+            row_direction_deg: number("Row direction", &self.row_direction)?,
+            spare_percent: number("Spare", &self.spare_percent)?,
+            min_piece_mm: number("Minimum end piece", &self.min_piece)?,
+            min_row_width_mm: number("Minimum row width", &self.min_row_width)?,
+            price,
+        })
     }
-    .map_err(|error| error.to_string())?;
-
-    let min_piece = limit("Minimum end piece", &form.min_piece)?;
-    let min_row_width = limit("Minimum row width", &form.min_row_width)?;
-    let spare_percent = number("Spare", &form.spare_percent)?;
-
-    let layout = lay_straight(&room, &panel, &pattern).map_err(|error| error.to_string())?;
-    let summary =
-        Summary::new(&room, &panel, &layout, spare_percent).map_err(|error| error.to_string())?;
-    let warnings = layout.warnings(min_piece, min_row_width);
-
-    Ok(Calculation {
-        room,
-        panel,
-        layout,
-        pattern,
-        summary,
-        warnings,
-    })
 }
 
 /// Reads a number. Both `34.5` and `34,5` are accepted.
 pub fn number(name: &str, text: &str) -> Result<f64, String> {
     text.trim()
         .replace(',', ".")
-        .parse()
-        .map_err(|_| format!("{name}: enter a number."))
-}
-
-/// Reads a number that cannot be negative.
-fn limit(name: &str, text: &str) -> Result<f64, String> {
-    let value = number(name, text)?;
-    if value.is_finite() && value >= 0.0 {
-        Ok(value)
-    } else {
-        Err(format!("{name}: enter zero or more."))
-    }
+        .parse::<f64>()
+        .ok()
+        // "inf" and "nan" are numbers to Rust, but not to a person.
+        .filter(|value| value.is_finite())
+        .ok_or_else(|| format!("{name}: enter a number."))
 }
 
 /// Reads a whole number that cannot be negative.

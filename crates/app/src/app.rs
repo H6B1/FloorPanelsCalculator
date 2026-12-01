@@ -1,15 +1,26 @@
-//! The root of the user interface: the title and the two screens.
+//! The root of the user interface: the project, the file buttons and the two
+//! screens.
 
+use floor_core::Project;
 use leptos::prelude::*;
+use leptos::task::spawn_local;
+use leptos::web_sys::HtmlInputElement;
 
-use crate::calculator::Calculator;
-use crate::plan_editor::PlanEditor;
+use crate::calculation::FormValues;
+use crate::panels::{Form, Panels};
+use crate::plan_editor::{EditorState, PlanEditor, ViewBox};
+use crate::storage::{self, Stored};
 
 /// The screens that can be chosen at the top.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Screen {
     Plan,
-    Calculator,
+    Panels,
+}
+
+/// Shows a yes/no question. Anything but "yes" counts as "no".
+fn confirm(question: &str) -> bool {
+    window().confirm_with_message(question).unwrap_or(false)
 }
 
 /// The whole page.
@@ -21,6 +32,84 @@ pub fn App() -> impl IntoView {
     // A "signal" is a value that the page watches: when it changes, everything
     // that reads it updates.
     let screen = RwSignal::new(Screen::Plan);
+    let notice = RwSignal::new(None::<String>);
+
+    // Continue where the user stopped last time.
+    let (start, problem) = match storage::load() {
+        Stored::Nothing => (Project::default(), None),
+        Stored::Project(project) => (*project, None),
+        Stored::Unreadable(problem) => (Project::default(), Some(problem)),
+    };
+    notice.set(problem);
+
+    let form = Form::new(FormValues::from_settings(&start.settings));
+    let view_box = RwSignal::new(ViewBox::fit(
+        &start
+            .plan
+            .rooms()
+            .iter()
+            .flat_map(|room| room.corners().iter().copied())
+            .collect::<Vec<_>>(),
+    ));
+    let editor = RwSignal::new(EditorState::with_plan(start.plan));
+
+    let plan = Memo::new(move |_| editor.with(|e| e.plan.clone()));
+    // The project as it would be saved. While a field holds something that is
+    // not a number, the last valid settings are kept.
+    let start_settings = start.settings;
+    let project = Memo::new(move |previous: Option<&Project>| Project {
+        plan: plan.get(),
+        settings: form.values().to_settings().unwrap_or_else(|_| {
+            previous.map_or_else(|| start_settings.clone(), |p| p.settings.clone())
+        }),
+    });
+    // An "effect" runs again whenever a signal it reads changes: this saves
+    // every change automatically.
+    Effect::new(move |_| {
+        if !project.with(storage::save) {
+            notice.set(Some(String::from(
+                "This browser does not allow saving. Use \"Save to file\".",
+            )));
+        }
+    });
+
+    // Replaces everything with another project.
+    let show_project = move |new: Project| {
+        form.set(FormValues::from_settings(&new.settings));
+        editor.update(|e| e.replace_plan(new.plan));
+        let corners = editor.with_untracked(EditorState::corners);
+        view_box.set(ViewBox::fit(&corners));
+    };
+
+    let new_project = move |_| {
+        if confirm("Start a new project? Save the current one to a file first to keep it.") {
+            show_project(Project::default());
+            notice.set(None);
+        }
+    };
+
+    let open_file = move |event: leptos::ev::Event| {
+        let input: HtmlInputElement = event_target(&event);
+        let file = input.files().and_then(|files| files.get(0));
+        // Emptied so that choosing the same file again is noticed.
+        input.set_value("");
+        let Some(file) = file else {
+            return;
+        };
+        // Reading takes a moment, so it runs in the background.
+        spawn_local(async move {
+            match storage::read_file(file).await {
+                Ok(opened) => {
+                    let empty = plan.with_untracked(|p| p.rooms().is_empty());
+                    if empty || confirm("Replace the current project with this file?") {
+                        show_project(opened);
+                        notice.set(None);
+                    }
+                }
+                Err(message) => notice.set(Some(message)),
+            }
+        });
+    };
 
     let tab = move |target: Screen, text: &'static str| {
         view! {
@@ -37,19 +126,29 @@ pub fn App() -> impl IntoView {
     view! {
         <header>
             <h1>"Floor Panels Calculator"</h1>
-            <nav class="toolbar">
-                {tab(Screen::Plan, "Floor plan")}
-                {tab(Screen::Calculator, "Rectangle calculator")}
-            </nav>
+            <div class="toolbar">
+                {tab(Screen::Plan, "1. Floor plan")}
+                {tab(Screen::Panels, "2. Panels and price")}
+                <span class="spacer"></span>
+                <button type="button" on:click=new_project>"New project"</button>
+                <label class="file">
+                    "Open file"
+                    <input type="file" accept=".json,application/json" on:change=open_file />
+                </label>
+                <a class="button" download="floor-project.json" href=move || project.with(storage::download_url)>
+                    "Save to file"
+                </a>
+            </div>
+            <p class="error" aria-live="polite">{move || notice.get()}</p>
         </header>
         // Both screens stay on the page and one is hidden, so that nothing
         // typed or drawn is lost when switching.
         <main>
             <section hidden=move || screen.get() != Screen::Plan>
-                <PlanEditor />
+                <PlanEditor editor view_box />
             </section>
-            <section hidden=move || screen.get() != Screen::Calculator>
-                <Calculator />
+            <section hidden=move || screen.get() != Screen::Panels>
+                <Panels form plan visible=Signal::derive(move || screen.get() == Screen::Panels) />
             </section>
         </main>
     }

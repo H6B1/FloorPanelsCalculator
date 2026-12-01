@@ -1,6 +1,6 @@
 //! From placed panels to packs.
 
-use floor_core::{PanelSpec, Room, StraightPattern, Summary, SummaryError, lay_straight};
+use floor_core::{Floor, PanelSpec, Point, StraightPattern, Summary, SummaryError, lay_straight};
 
 /// Calculates a floor with 1000 x 200 mm panels, 8 per pack, and a 5 mm gap.
 fn summary(
@@ -9,11 +9,18 @@ fn summary(
     offsets: &[f64],
     spare: f64,
 ) -> Result<Summary, SummaryError> {
-    let room = Room::new(room_length, room_width, 5.0).unwrap();
+    let corners = [
+        Point::new(0.0, 0.0),
+        Point::new(room_length, 0.0),
+        Point::new(room_length, room_width),
+        Point::new(0.0, room_width),
+    ];
+    let floor = Floor::new(&corners, 5.0, 0.0).unwrap();
     let panel = PanelSpec::new(1000.0, 200.0, 8).unwrap();
     let pattern = StraightPattern::new(offsets.to_vec()).unwrap();
-    let layout = lay_straight(&room, &panel, &pattern).unwrap();
-    Summary::new(&room, &panel, &layout, spare)
+    let layout = lay_straight(&floor, &panel, &pattern).unwrap();
+    let cut = layout.panels.iter().filter(|p| p.is_cut()).count();
+    Summary::new(&panel, layout.panels.len(), cut, floor.area_mm2(), spare)
 }
 
 #[test]

@@ -1,6 +1,6 @@
 # Floor Panels Calculator: specification
 
-Status: **draft v0.5** (milestone 2)
+Status: **draft v0.5** (milestone 3)
 
 Proposals from v0.3 were accepted on 2026-11-30. Open points are in section 16.
 
@@ -49,10 +49,16 @@ line up with each other, the app does not try to fix it.
 
 - One project has one floor plan: rooms, walls and doors.
 - Walls are drawn by clicking points; lengths and angles can be typed exactly.
+- Corners, walls, doors and windows can be dragged. Dragging a wall makes the room
+  larger or smaller and keeps the angles.
+- Doors and windows show a preview with the distance to both neighbouring walls
+  before they are placed; the distance to the closest corner can be typed.
 - Walls are straight. Angles are usually 90 degrees but can be anything.
 - **Doors** are openings in walls with a position and width. A panel passing through a
   doorway is one panel and is not cut in half there.
 - **Windows** are visual only, for orientation.
+- Doors and windows are drawn with a quarter-circle swing. The hinge side and the
+  opening direction can be changed.
 - No room dividers.
 
 Rooms connected by a door form one floor area with one shared layout
@@ -219,9 +225,9 @@ can be added later without changing the core.
 | 0 | Project skeleton, tests in CI, empty app running in the browser |
 | 1 | `core`: rectangle room, straight pattern, panel and pack count, tests; simple on-screen preview |
 | 2 | Floor plan editor with rooms, doors and windows |
-| 3 | **First usable version:** material, straight pattern, offcuts, packs, price, save/load |
+| 3 | **First usable version:** material, straight pattern in any room shape, row direction, offcuts, packs, price, save/load |
 | 4 | Custom pattern editor |
-| 5 | Existing and target layouts, kept rooms, alignment |
+| 5 | Existing and target layouts, kept rooms, alignment, panels running through doors (needs wall thickness) |
 | 6 | Reuse, broken panels, with/without comparison |
 | 7 | Herringbone and chevron |
 | Later | Login and server, mobile |

@@ -5,6 +5,8 @@
 
 use std::fmt;
 
+use serde::{Deserialize, Serialize};
+
 use crate::geometry::{EPSILON_MM, Point, distance_to_segment, segments_touch};
 
 /// Walls shorter than this are refused; they are almost certainly a slip.
@@ -37,6 +39,15 @@ impl Wall {
         )
     }
 
+    /// A direction of length 1 at a right angle to the wall.
+    pub fn normal(&self) -> Point {
+        let length = self.length();
+        Point::new(
+            -(self.end.y - self.start.y) / length,
+            (self.end.x - self.start.x) / length,
+        )
+    }
+
     /// How far along the wall the point closest to `point` is.
     pub fn distance_along(&self, point: Point) -> f64 {
         let (dx, dy) = (self.end.x - self.start.x, self.end.y - self.start.y);
@@ -46,7 +57,8 @@ impl Wall {
 }
 
 /// What kind of hole a wall has.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum OpeningKind {
     /// A door. Floor can continue through it.
     Door,
@@ -55,7 +67,7 @@ pub enum OpeningKind {
 }
 
 /// A door or window in a wall of one room.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Opening {
     /// Door or window.
     pub kind: OpeningKind,
@@ -65,14 +77,57 @@ pub struct Opening {
     pub offset_mm: f64,
     /// Width of the opening.
     pub width_mm: f64,
+    /// The hinge is normally on the side nearer the start of the wall. `true`
+    /// puts it on the other side.
+    #[serde(default)]
+    pub flip_hinge: bool,
+    /// A door or window normally opens into its room. `true` opens it outwards.
+    #[serde(default)]
+    pub opens_out: bool,
+}
+
+/// The quarter circle that a door or window sweeps while opening, as drawn on
+/// floor plans.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Swing {
+    /// The point it turns around.
+    pub hinge: Point,
+    /// Where its free end is when closed (on the wall).
+    pub closed: Point,
+    /// Where its free end is when open at a right angle.
+    pub open: Point,
 }
 
 /// A room: a closed outline and its openings.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+// A loaded room goes through the same checks as a drawn one.
+#[serde(try_from = "RoomData")]
 pub struct PlanRoom {
     name: String,
     corners: Vec<Point>,
     openings: Vec<Opening>,
+}
+
+/// A room as stored in a file, not yet checked.
+#[derive(Deserialize)]
+struct RoomData {
+    name: String,
+    corners: Vec<Point>,
+    #[serde(default)]
+    openings: Vec<Opening>,
+}
+
+impl TryFrom<RoomData> for PlanRoom {
+    type Error = PlanError;
+
+    fn try_from(data: RoomData) -> Result<Self, PlanError> {
+        let mut room = PlanRoom::new(data.name, data.corners)?;
+        for opening in data.openings {
+            room.check_opening(&opening, None)?;
+            room.openings.push(opening);
+        }
+        Ok(room)
+    }
 }
 
 /// Why a change to the plan was refused.
@@ -156,14 +211,74 @@ impl PlanRoom {
         (0..self.wall_count()).filter_map(|index| self.wall(index))
     }
 
+    /// How an opening of this room swings. `None` if the room has no such wall.
+    pub fn swing(&self, opening: &Opening) -> Option<Swing> {
+        let wall = self.wall(opening.wall)?;
+        let near = wall.point_at(opening.offset_mm);
+        let far = wall.point_at(opening.offset_mm + opening.width_mm);
+        let (hinge, closed) = if opening.flip_hinge {
+            (far, near)
+        } else {
+            (near, far)
+        };
+        // The normal of a wall points into the room if the corners go clockwise
+        // on screen, and out of it otherwise.
+        let inwards = if self.signed_area() > 0.0 { 1.0 } else { -1.0 };
+        let side = if opening.opens_out { -inwards } else { inwards };
+        let normal = wall.normal();
+        let reach = side * opening.width_mm;
+        let open = Point::new(hinge.x + normal.x * reach, hinge.y + normal.y * reach).tidy();
+        Some(Swing {
+            hinge,
+            closed,
+            open,
+        })
+    }
+
     /// Floor area from wall to wall, in square metres.
     pub fn area_m2(&self) -> f64 {
+        self.signed_area().abs() / 1_000_000.0
+    }
+
+    /// Area in square millimetres: positive if the corners go clockwise on
+    /// screen, negative otherwise.
+    fn signed_area(&self) -> f64 {
         // The "shoelace formula" for the area of any polygon.
         let twice_area: f64 = self
             .walls()
             .map(|w| w.start.x * w.end.y - w.end.x * w.start.y)
             .sum();
-        twice_area.abs() / 2.0 / 1_000_000.0
+        twice_area / 2.0
+    }
+
+    /// Replaces the corners, keeping doors and windows on their walls. Nothing
+    /// changes if the new shape or any opening is not valid.
+    fn reshape(&mut self, corners: Vec<Point>) -> Result<(), PlanError> {
+        check_outline(&corners)?;
+        let mut changed = PlanRoom {
+            name: self.name.clone(),
+            corners,
+            openings: Vec::new(),
+        };
+        for opening in &self.openings {
+            let old = self.wall(opening.wall).ok_or(PlanError::NotFound)?;
+            let new = changed.wall(opening.wall).ok_or(PlanError::NotFound)?;
+
+            let mut offset = opening.offset_mm;
+            // If only the start of the wall moved, measure from the end.
+            if old.start != new.start && old.end == new.end {
+                offset += new.length() - old.length();
+            }
+            // Slide back onto the wall if it became shorter.
+            let moved = Opening {
+                offset_mm: offset.min(new.length() - opening.width_mm).max(0.0),
+                ..*opening
+            };
+            changed.check_opening(&moved, None)?;
+            changed.openings.push(moved);
+        }
+        *self = changed;
+        Ok(())
     }
 
     /// Checks an opening against its wall and the other openings.
@@ -191,6 +306,22 @@ impl PlanRoom {
         }
         Ok(())
     }
+}
+
+/// Where the endless lines through `a`-`b` and `c`-`d` cross, rounded to a
+/// thousandth of a millimetre. `None` if they are parallel.
+fn line_crossing(a: Point, b: Point, c: Point, d: Point) -> Option<Point> {
+    let (r_x, r_y) = (b.x - a.x, b.y - a.y);
+    let (s_x, s_y) = (d.x - c.x, d.y - c.y);
+    let denominator = r_x * s_y - r_y * s_x;
+    // Compared with the lengths, so that "almost parallel" does not depend on
+    // how long the walls are.
+    if denominator.abs() <= 1e-6 * r_x.hypot(r_y) * s_x.hypot(s_y) {
+        return None;
+    }
+    let t = ((c.x - a.x) * s_y - (c.y - a.y) * s_x) / denominator;
+    let tidy = |value: f64| (value * 1000.0).round() / 1000.0;
+    Some(Point::new(tidy(a.x + t * r_x), tidy(a.y + t * r_y)))
 }
 
 /// Refuses outlines that do not enclose one simple area.
@@ -243,7 +374,7 @@ pub struct WallHit {
 }
 
 /// All rooms of one project.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Plan {
     rooms: Vec<PlanRoom>,
 }
@@ -306,6 +437,78 @@ impl Plan {
         }
         room.openings.remove(index);
         Ok(())
+    }
+
+    /// Moves one corner of a room, which changes the two walls next to it.
+    ///
+    /// Doors and windows keep their distance to the corner that did not move,
+    /// and slide along if their wall becomes too short for that.
+    pub fn move_corner(&mut self, room: usize, corner: usize, to: Point) -> Result<(), PlanError> {
+        let target = self.room_mut(room)?;
+        let mut corners = target.corners.clone();
+        *corners.get_mut(corner).ok_or(PlanError::NotFound)? = to;
+        target.reshape(corners)
+    }
+
+    /// Pushes a wall sideways by `distance` millimetres, making the room larger
+    /// or smaller. The neighbouring walls keep their direction and only change
+    /// length. Positive distances go to the left of the screen for a wall that
+    /// points down (see [`Wall::normal`]).
+    pub fn move_wall(&mut self, room: usize, wall: usize, distance: f64) -> Result<(), PlanError> {
+        let target = self.room_mut(room)?;
+        let moved = target.wall(wall).ok_or(PlanError::NotFound)?;
+        if !distance.is_finite() {
+            return Err(PlanError::InvalidNumber);
+        }
+        let count = target.wall_count();
+        let before = target
+            .wall((wall + count - 1) % count)
+            .ok_or(PlanError::NotFound)?;
+        let after = target.wall((wall + 1) % count).ok_or(PlanError::NotFound)?;
+
+        let normal = moved.normal();
+        let shift = |p: Point| Point::new(p.x + normal.x * distance, p.y + normal.y * distance);
+        let (start, end) = (shift(moved.start), shift(moved.end));
+        // A new corner is where the moved wall meets its neighbour's line. If
+        // the two are parallel there is no such point, so the corner just moves.
+        let new_start = line_crossing(start, end, before.start, before.end).unwrap_or(start);
+        let new_end = line_crossing(start, end, after.start, after.end).unwrap_or(end);
+
+        let mut corners = target.corners.clone();
+        corners[wall] = new_start;
+        corners[(wall + 1) % count] = new_end;
+
+        // Pushing too far would turn a wall around and the room inside out.
+        for index in [(wall + count - 1) % count, wall, (wall + 1) % count] {
+            let (a, b) = (index, (index + 1) % count);
+            let old = (target.corners[a], target.corners[b]);
+            let new = (corners[a], corners[b]);
+            let same_way = (old.1.x - old.0.x) * (new.1.x - new.0.x)
+                + (old.1.y - old.0.y) * (new.1.y - new.0.y);
+            if same_way <= 0.0 {
+                return Err(PlanError::WallsCross);
+            }
+        }
+        target.reshape(corners)
+    }
+
+    /// Moves a door or window to another place, possibly in another room.
+    pub fn move_opening(
+        &mut self,
+        room: usize,
+        index: usize,
+        to_room: usize,
+        opening: Opening,
+    ) -> Result<(), PlanError> {
+        if room == to_room {
+            return self.set_opening(room, index, opening);
+        }
+        // Add first: if that is refused, nothing has been removed.
+        if index >= self.room_mut(room)?.openings.len() {
+            return Err(PlanError::NotFound);
+        }
+        self.add_opening(to_room, opening)?;
+        self.remove_opening(room, index)
     }
 
     /// The wall closest to `point`, if one is within `max_distance`.

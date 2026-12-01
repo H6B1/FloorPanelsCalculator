@@ -1,64 +1,156 @@
-//! A drawing of the floor, made with SVG (vector graphics built into browsers).
+//! A drawing of the calculated floor, made with SVG (vector graphics built into
+//! browsers).
 
-use floor_core::Rect;
+use floor_core::{Estimate, OpeningKind, Plan, Point, Rect, Swing, rotate};
 use leptos::prelude::*;
 
-use crate::calculation::Calculation;
-
-/// Draws the panels and the room walls. Offcuts are faint red.
+/// Draws the panels of every room, with walls, doors and windows. Offcuts are
+/// faint red.
 #[component]
-pub fn Preview(calculation: Calculation) -> impl IntoView {
-    let outline = calculation.room.outline();
-    let panels = &calculation.layout.panels;
-
-    // The drawing must also show offcuts, which stick out of the room.
-    let bounds = panels
+pub fn Preview(estimate: Estimate, plan: Plan) -> impl IntoView {
+    // The drawing must show the rooms and the offcuts sticking out of them.
+    // Panels are stored in pattern coordinates, so their corners are turned
+    // back to plan coordinates first.
+    let mut points: Vec<Point> = plan
+        .rooms()
         .iter()
-        .fold(outline, |bounds, placed| enclose(bounds, placed.panel));
-    let margin = bounds.length.max(bounds.width) * 0.02;
-    // `viewBox` tells SVG which area to show. Our unit stays one millimetre,
-    // and the browser scales the picture to fit the page.
-    let view_box = format!(
-        "{} {} {} {}",
-        bounds.x - margin,
-        bounds.y - margin,
-        bounds.length + 2.0 * margin,
-        bounds.width + 2.0 * margin,
-    );
+        .flat_map(|room| room.corners().iter().copied())
+        .collect();
+    for room in &estimate.rooms {
+        for placed in &room.layout.panels {
+            points.extend(corners(placed.panel).map(|p| rotate(p, room.direction_deg)));
+        }
+    }
+    let view_box = view_box(&points);
 
-    // Whole panels are drawn first in red. The pieces on top hide the used part,
-    // so only the offcuts stay red. Colours are defined in `style.css`.
-    let whole_panels = panels
+    // Layers, from the bottom: whole panels in red, then the used pieces on top
+    // so that only offcuts stay red, then the walls.
+    let whole_panels = estimate
+        .rooms
         .iter()
-        .map(|placed| rectangle(placed.panel, "offcut"))
+        .map(|room| {
+            let panels = room
+                .layout
+                .panels
+                .iter()
+                .map(|placed| {
+                    let r = placed.panel;
+                    view! { <rect class="offcut" x=r.x y=r.y width=r.length height=r.width /> }
+                })
+                .collect_view();
+            view! { <g transform=format!("rotate({})", room.direction_deg)>{panels}</g> }
+        })
         .collect_view();
-    let pieces = panels
+    let pieces = estimate
+        .rooms
         .iter()
-        .map(|placed| rectangle(placed.piece, "piece"))
+        .map(|room| {
+            let pieces = room
+                .layout
+                .panels
+                .iter()
+                .flat_map(|placed| &placed.pieces)
+                .map(|piece| view! { <polygon class="piece" points=point_list(&piece.outline) /> })
+                .collect_view();
+            view! { <g transform=format!("rotate({})", room.direction_deg)>{pieces}</g> }
+        })
+        .collect_view();
+    let walls = plan
+        .rooms()
+        .iter()
+        .map(|room| {
+            let openings = room
+                .openings()
+                .iter()
+                .filter_map(|opening| {
+                    let wall = room.wall(opening.wall)?;
+                    let from = wall.point_at(opening.offset_mm);
+                    let to = wall.point_at(opening.offset_mm + opening.width_mm);
+                    let class = match opening.kind {
+                        OpeningKind::Door => "door",
+                        OpeningKind::Window => "window",
+                    };
+                    let arc = room.swing(opening).map(|s| swing_path(&s));
+                    Some(view! {
+                        <path class=format!("swing {class}") d=arc />
+                        <line class=class x1=from.x y1=from.y x2=to.x y2=to.y />
+                    })
+                })
+                .collect_view();
+            view! {
+                <polygon class="wall" points=point_list(room.corners()) />
+                {openings}
+            }
+        })
         .collect_view();
 
     view! {
         <svg class="preview" viewBox=view_box role="img" aria-label="Floor layout">
             {whole_panels}
             {pieces}
-            {rectangle(outline, "wall")}
+            {walls}
         </svg>
     }
 }
 
-/// One SVG rectangle with a CSS class.
-fn rectangle(rect: Rect, class: &'static str) -> impl IntoView {
-    view! { <rect class=class x=rect.x y=rect.y width=rect.length height=rect.width /> }
+/// The SVG path of a swing: the open leaf from the hinge, then the quarter
+/// circle back to the wall.
+pub fn swing_path(swing: &Swing) -> String {
+    let Swing {
+        hinge,
+        closed,
+        open,
+    } = *swing;
+    let radius = hinge.distance(closed);
+    // SVG needs to know which way round the arc goes: 1 is clockwise on screen.
+    let turn =
+        (open.x - hinge.x) * (closed.y - hinge.y) - (open.y - hinge.y) * (closed.x - hinge.x);
+    let clockwise = u8::from(turn > 0.0);
+    format!(
+        "M {} {} L {} {} A {radius} {radius} 0 0 {clockwise} {} {}",
+        hinge.x, hinge.y, open.x, open.y, closed.x, closed.y
+    )
 }
 
-/// The smallest rectangle that contains both rectangles.
-fn enclose(a: Rect, b: Rect) -> Rect {
-    let x = a.x.min(b.x);
-    let y = a.y.min(b.y);
-    Rect {
-        x,
-        y,
-        length: a.right().max(b.right()) - x,
-        width: a.bottom().max(b.bottom()) - y,
-    }
+/// The four corners of a rectangle.
+fn corners(r: Rect) -> [Point; 4] {
+    [
+        Point::new(r.x, r.y),
+        Point::new(r.right(), r.y),
+        Point::new(r.right(), r.bottom()),
+        Point::new(r.x, r.bottom()),
+    ]
 }
+
+/// The `viewBox` that shows all points with a small margin. Our unit stays one
+/// millimetre, and the browser scales the picture to fit the page.
+fn view_box(points: &[Point]) -> String {
+    let first = points.first().copied().unwrap_or(Point::new(0.0, 0.0));
+    let (low, high) = points.iter().fold((first, first), |(low, high), p| {
+        (
+            Point::new(low.x.min(p.x), low.y.min(p.y)),
+            Point::new(high.x.max(p.x), high.y.max(p.y)),
+        )
+    });
+    let margin = (high.x - low.x).max(high.y - low.y) * 0.02;
+    format!(
+        "{} {} {} {}",
+        low.x - margin,
+        low.y - margin,
+        high.x - low.x + 2.0 * margin,
+        high.y - low.y + 2.0 * margin,
+    )
+}
+
+/// Points in the form SVG expects: "x,y x,y".
+pub fn point_list(points: &[Point]) -> String {
+    points
+        .iter()
+        .map(|p| format!("{},{}", p.x, p.y))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+// Tests are in `preview/tests.rs`.
+#[cfg(test)]
+mod tests;

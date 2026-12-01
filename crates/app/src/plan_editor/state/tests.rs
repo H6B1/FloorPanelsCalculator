@@ -5,7 +5,11 @@ use super::*;
 const TOLERANCE: f64 = 50.0;
 
 fn click(editor: &mut EditorState, x: f64, y: f64) {
-    editor.click(Point::new(x, y), TOLERANCE, false, 900.0);
+    let input = OpeningInput {
+        width: 900.0,
+        from_corner: None,
+    };
+    editor.click(Point::new(x, y), TOLERANCE, false, input);
 }
 
 /// An editor with one 4000 x 3000 mm room, drawn with the mouse.
@@ -151,4 +155,152 @@ fn room_names_are_not_repeated_after_deleting() {
 
     let names: Vec<&str> = editor.plan.rooms().iter().map(|r| r.name()).collect();
     assert_eq!(names, ["Room 2", "Room 3"]);
+}
+
+/// Drags from one point to another with the move tool.
+fn drag(editor: &mut EditorState, from: (f64, f64), to: (f64, f64)) {
+    editor.tool = Tool::Move;
+    editor.begin_drag(Point::new(from.0, from.1), TOLERANCE);
+    editor.drag_to(Point::new(to.0, to.1), TOLERANCE, false);
+    editor.end_drag();
+}
+
+fn corner(editor: &EditorState, index: usize) -> Point {
+    editor.plan.rooms()[0].corners()[index]
+}
+
+#[test]
+fn the_move_tool_picks_corners_before_openings_and_walls() {
+    let mut editor = with_room();
+    editor.tool = Tool::Opening(OpeningKind::Door);
+    click(&mut editor, 2000.0, 0.0);
+    let at = |x, y| editor.handle_at(Point::new(x, y), TOLERANCE);
+
+    assert_eq!(at(10.0, 10.0), Some(Handle::Corner { room: 0, corner: 0 }));
+    assert_eq!(
+        at(2000.0, 10.0),
+        Some(Handle::Opening { room: 0, index: 0 })
+    );
+    assert_eq!(at(500.0, 10.0), Some(Handle::Wall { room: 0, wall: 0 }));
+    assert_eq!(at(2000.0, 1500.0), None);
+}
+
+#[test]
+fn dragging_a_wall_extends_the_room() {
+    let mut editor = with_room();
+
+    // Sideways movement along the wall is ignored.
+    drag(&mut editor, (4000.0, 1500.0), (4603.0, 1900.0));
+
+    assert_eq!(corner(&editor, 1), Point::new(4600.0, 0.0));
+    assert_eq!(corner(&editor, 2), Point::new(4600.0, 3000.0));
+}
+
+#[test]
+fn a_dragged_corner_lines_up_with_the_others() {
+    let mut editor = with_room();
+
+    drag(&mut editor, (4000.0, 3000.0), (5000.0, 3030.0));
+
+    assert_eq!(corner(&editor, 2), Point::new(5000.0, 3000.0));
+}
+
+#[test]
+fn a_whole_drag_is_undone_in_one_step() {
+    let mut editor = with_room();
+    editor.tool = Tool::Move;
+    editor.begin_drag(Point::new(4000.0, 1500.0), TOLERANCE);
+    for x in [4100.0, 4200.0, 4300.0] {
+        editor.drag_to(Point::new(x, 1500.0), TOLERANCE, false);
+    }
+    editor.end_drag();
+
+    editor.undo();
+
+    assert_eq!(editor.plan, with_room().plan);
+}
+
+#[test]
+fn an_impossible_drag_keeps_the_last_good_shape() {
+    let mut editor = with_room();
+    editor.tool = Tool::Move;
+    editor.begin_drag(Point::new(4000.0, 1500.0), TOLERANCE);
+    editor.drag_to(Point::new(3000.0, 1500.0), TOLERANCE, false);
+    editor.drag_to(Point::new(-500.0, 1500.0), TOLERANCE, false);
+
+    assert_eq!(corner(&editor, 1), Point::new(3000.0, 0.0));
+    assert!(editor.message.is_some());
+}
+
+#[test]
+fn clicking_without_moving_changes_nothing() {
+    let mut editor = with_room();
+    drag(&mut editor, (4000.0, 1500.0), (4000.0, 1500.0));
+
+    editor.undo(); // undoes drawing the room, not an empty drag
+
+    assert!(editor.plan.rooms().is_empty());
+}
+
+#[test]
+fn a_door_can_be_dragged_to_another_wall() {
+    let mut editor = with_room();
+    editor.tool = Tool::Opening(OpeningKind::Door);
+    click(&mut editor, 2000.0, 0.0);
+
+    drag(&mut editor, (2000.0, 0.0), (4000.0, 700.0));
+
+    let door = editor.plan.rooms()[0].openings()[0];
+    assert_eq!((door.wall, door.offset_mm), (1, 250.0));
+}
+
+#[test]
+fn the_preview_matches_what_a_click_creates() {
+    let mut editor = with_room();
+    editor.tool = Tool::Opening(OpeningKind::Door);
+    let input = OpeningInput {
+        width: 900.0,
+        from_corner: None,
+    };
+    let at = Point::new(1234.0, 15.0);
+    let preview = editor
+        .placement(OpeningKind::Door, at, TOLERANCE, input)
+        .unwrap();
+
+    editor.click(at, TOLERANCE, false, input);
+
+    assert_eq!(editor.plan.rooms()[0].openings(), [preview.opening]);
+}
+
+#[test]
+fn a_typed_distance_is_measured_from_the_closer_corner() {
+    // A 4000 mm wall and a 900 mm door, 150 mm from a corner.
+    assert_eq!(offset_on_wall(4000.0, 700.0, 900.0, Some(150.0)), 150.0);
+    assert_eq!(offset_on_wall(4000.0, 3500.0, 900.0, Some(150.0)), 2950.0);
+}
+
+#[test]
+fn a_distance_too_large_for_the_wall_is_limited() {
+    assert_eq!(offset_on_wall(1000.0, 100.0, 900.0, Some(500.0)), 100.0);
+}
+
+#[test]
+fn a_loaded_plan_has_nothing_to_undo() {
+    let editor = EditorState::with_plan(with_room().plan);
+
+    assert_eq!(editor.plan.rooms().len(), 1);
+    assert!(!editor.can_undo());
+}
+
+#[test]
+fn replacing_the_plan_can_be_undone() {
+    let mut editor = with_room();
+    click(&mut editor, 6000.0, 0.0); // a half-drawn room is dropped
+
+    editor.replace_plan(Plan::default());
+    assert!(editor.plan.rooms().is_empty());
+    assert!(editor.draft.is_empty());
+
+    editor.undo();
+    assert_eq!(editor.plan, with_room().plan);
 }

@@ -1,0 +1,57 @@
+{
+  "description": "Offsets from the previous row: joints at 0, 345 and 655 mm.",
+  "project": {
+    "version": 1,
+    "plan": {
+      "rooms": [
+        {
+          "name": "Room 1",
+          "corners": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 4010,
+              "y": 0
+            },
+            {
+              "x": 4010,
+              "y": 2010
+            },
+            {
+              "x": 0,
+              "y": 2010
+            }
+          ],
+          "openings": []
+        }
+      ]
+    },
+    "settings": {
+      "panel_length_mm": 1000,
+      "panel_width_mm": 200,
+      "panels_per_pack": 8,
+      "wall_gap_mm": 5,
+      "row_offsets_mm": [
+        0,
+        345,
+        310
+      ],
+      "offset_mode": "from_previous_row",
+      "row_direction_deg": 0,
+      "spare_percent": 5,
+      "min_piece_mm": 300,
+      "min_row_width_mm": 50,
+      "price": null
+    }
+  },
+  "expected": {
+    "panels": 46,
+    "cut_panels": 12,
+    "spare_panels": 3,
+    "packs": 7,
+    "floor_area_m2": 8.0,
+    "cost": null
+  }
+}

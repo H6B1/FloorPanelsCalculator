@@ -2,13 +2,10 @@
 
 use std::fmt;
 
-use crate::geometry::EPSILON_MM;
-use crate::layout::Layout;
 use crate::panel::PanelSpec;
-use crate::room::Room;
 
-/// Totals for one layout, **without** reusing offcuts: every placed panel is
-/// counted as one new panel.
+/// Totals **without** reusing offcuts: every placed panel is counted as one new
+/// panel.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Summary {
     /// Panels placed on the floor.
@@ -41,26 +38,19 @@ impl fmt::Display for SummaryError {
 }
 
 impl Summary {
-    /// Counts panels and packs. `spare_percent` is added to the panel count and
+    /// Counts spares and packs. `spare_percent` is added to the panel count and
     /// rounded up to whole panels, then to whole packs.
     pub fn new(
-        room: &Room,
         spec: &PanelSpec,
-        layout: &Layout,
+        panels: usize,
+        cut_panels: usize,
+        floor_area_mm2: f64,
         spare_percent: f64,
     ) -> Result<Self, SummaryError> {
         // A range check also rejects "not a number".
         if !(0.0..=100.0).contains(&spare_percent) {
             return Err(SummaryError::InvalidSparePercent);
         }
-
-        let panels = layout.panels.len();
-        let cut_panels = layout
-            .panels
-            .iter()
-            .filter(|placed| placed.piece.area_mm2() < placed.panel.area_mm2() - EPSILON_MM)
-            .count();
-
         // The tiny subtraction stops a result like 5.000000001 becoming 6.
         let spare_panels = (panels as f64 * spare_percent / 100.0 - 1e-9).ceil() as usize;
         let packs = (panels + spare_panels).div_ceil(spec.panels_per_pack() as usize);
@@ -70,7 +60,7 @@ impl Summary {
             cut_panels,
             spare_panels,
             packs,
-            floor_area_m2: room.floor().area_mm2() / 1_000_000.0,
+            floor_area_m2: floor_area_mm2 / 1_000_000.0,
             bought_area_m2: packs as f64 * spec.pack_area_m2(),
         })
     }
