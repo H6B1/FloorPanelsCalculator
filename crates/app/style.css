@@ -902,3 +902,14 @@ td {
 .swatch.floor-3 { background: rgb(220 150 170); }
 .swatch.floor-4 { background: rgb(190 170 220); }
 .swatch.floor-5 { background: rgb(230 205 110); }
+
+/* Start of a floor on the results picture. */
+.preview .start line {
+  stroke: #1f5fbf;
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.preview .start circle {
+  fill: #1f5fbf;
+}

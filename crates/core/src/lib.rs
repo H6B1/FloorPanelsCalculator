@@ -20,6 +20,7 @@ pub mod existing;
 pub mod floors;
 pub mod geometry;
 pub mod layout;
+pub mod optimize;
 pub mod panel;
 pub mod pattern;
 pub mod plan;
@@ -38,6 +39,7 @@ pub use geometry::{Mirror, Point, Rect, distance_to_segment, rotate, segments_to
 pub use layout::{
     Layout, LayoutError, MAX_PANELS, Piece, PlacedPanel, Warning, lay_straight, natural_origin,
 };
+pub use optimize::{BestStart, CutItem, StartOption, best_start};
 pub use panel::{PanelSpec, PanelSpecError};
 pub use pattern::{PatternError, StraightPattern};
 pub use plan::{

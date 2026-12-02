@@ -152,7 +152,15 @@ pub fn PlanEditor(
                 <ZoomButtons zoom=Callback::new(zoom) focus=Callback::new(fit) />
             </div>
             <aside class="properties">
-                <Properties editor door_width window_width from_corner thickness double_window />
+                <Properties
+                    editor
+                    door_width
+                    window_width
+                    from_corner
+                    thickness
+                    double_window
+                    settings
+                />
             </aside>
         </div>
     }

@@ -19,10 +19,10 @@ Current plan, written on 2 December 2026. It replaces the milestone table in
 | R3c | Reuse engine (`reuse.rs`): stay / lifted stock / buy, kerf, lock edges | done |
 | R3d | Results with and without reuse side by side; stays green, reused blue, new brown | done |
 | R3e | Drag a sample pattern onto the existing floor to set its shift | planned |
-| R3f | Start-corner dot and arrow on the results picture; planned floor that follows an existing one shown in the list | planned |
+| R3f | Start-corner dot and arrow on the results picture | done |
 | R4a | Custom pattern: unit plus two repeat vectors, editor with snapping | planned |
 | R4b | Herringbone and chevron (counted without reuse) | planned |
-| R5 | Best and recommended start position search, cut list | planned |
+| R5 | Best and recommended start position search ("Find best start" in floor properties), cut list on the results screen | done |
 | R6 | GitHub repository, CI and Pages run once, polish pass | planned |
 | Later | Login and server, mobile | later |
 

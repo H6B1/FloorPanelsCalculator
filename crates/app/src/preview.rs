@@ -129,7 +129,21 @@ pub fn Preview(
                     view! { <polygon class=class points=point_list(&piece.outline) /> }
                 })
                 .collect_view();
-            view! { <g transform=floor_transform(floor.direction_deg, floor.mirror)>{pieces}</g> }
+            // A dot where the first panel starts and an arrow along the first row.
+            let marker = floor_start(&floor.layout).map(|(x, y, arrow)| {
+                view! {
+                    <g class="start">
+                        <line x1=x y1=y x2=x + arrow y2=y />
+                        <circle cx=x cy=y r=arrow * 0.12 />
+                    </g>
+                }
+            });
+            view! {
+                <g transform=floor_transform(floor.direction_deg, floor.mirror)>
+                    {pieces}
+                    {marker}
+                </g>
+            }
         })
         .collect_view();
     let outline_shape = (!plan.outline().is_empty())
@@ -207,6 +221,16 @@ pub fn Preview(
             {outline_shape}
         </svg>
     }
+}
+
+/// The top left corner of a layout in the frame of its rows, and the length of an
+/// arrow that fits in its first panel.
+fn floor_start(layout: &floor_core::Layout) -> Option<(f64, f64, f64)> {
+    let pieces = || layout.panels.iter().flat_map(|panel| &panel.pieces);
+    let x = pieces().map(|p| p.bounds.x).min_by(f64::total_cmp)?;
+    let y = pieces().map(|p| p.bounds.y).min_by(f64::total_cmp)?;
+    let first = layout.panels.first()?;
+    Some((x, y, first.panel.length * 0.3))
 }
 
 /// The SVG transform that takes a layout from the frame of its rows to the plan:

@@ -3,7 +3,7 @@
 
 use floor_core::{
     Alignment, Floor, InnerWall, OffsetMode, Opening, OpeningKind, Plan, PlanError, Point, Price,
-    PriceUnit, StartCorner, WallRef, regions,
+    PriceUnit, Settings, StartCorner, WallRef, best_start, regions,
 };
 use leptos::prelude::*;
 
@@ -164,6 +164,7 @@ pub fn Properties(
     from_corner: RwSignal<String>,
     thickness: RwSignal<String>,
     double_window: RwSignal<bool>,
+    settings: Signal<Settings>,
 ) -> impl IntoView {
     // Rebuilt when the tool, the selection or the plan changes.
     let units = prefs().units;
@@ -219,7 +220,9 @@ pub fn Properties(
                     opening_properties(editor, &plan, opening).into_any()
                 }
                 Some(Item::Region(region)) => region_properties(editor, &plan, region).into_any(),
-                Some(Item::Floor(floor)) => floor_properties(editor, &plan, floor).into_any(),
+                Some(Item::Floor(floor)) => {
+                    floor_properties(editor, &plan, floor, settings).into_any()
+                }
                 Some(Item::Existing(floor)) => {
                     existing::existing_properties(editor, &plan, floor).into_any()
                 }
@@ -874,7 +877,12 @@ fn floor_choice(
 }
 
 /// A floor: its regions, panels, pattern, price and alignment.
-fn floor_properties(editor: RwSignal<EditorState>, plan: &Plan, index: usize) -> impl IntoView {
+fn floor_properties(
+    editor: RwSignal<EditorState>,
+    plan: &Plan,
+    index: usize,
+    settings: Signal<Settings>,
+) -> impl IntoView {
     let Some(floor) = plan.floors().get(index).cloned() else {
         return ().into_any();
     };
@@ -1243,10 +1251,84 @@ fn floor_properties(editor: RwSignal<EditorState>, plan: &Plan, index: usize) ->
                 "A floor that continues another one is laid as if its regions belonged to that "
                 "floor: same panels, pattern and start corner, same rows and joints."
             </small>
+            {(!adopts).then(|| best_start_section(editor, plan.clone(), index, settings))}
             <div class="buttons">{action(editor, "Delete floor", EditorState::delete_selected)}</div>
         </fieldset>
     }
     .into_any()
+}
+
+/// Tries start positions and offers the best ones.
+fn best_start_section(
+    editor: RwSignal<EditorState>,
+    plan: Plan,
+    index: usize,
+    settings: Signal<Settings>,
+) -> impl IntoView {
+    let found = RwSignal::new(None::<floor_core::BestStart>);
+    let search = move |_| {
+        let rules = settings.get_untracked();
+        found.set(best_start(&plan, &rules, index));
+    };
+    let units = prefs().units.get_untracked();
+    let option = move |title: &'static str, option: floor_core::StartOption| {
+        let shift = option.shift;
+        let text = format!(
+            "{title}: {} panels, {} packs, {} warnings (shift {} / {} {})",
+            option.panels,
+            option.packs,
+            option.warnings,
+            units.field(shift.x),
+            units.field(shift.y),
+            units.label(),
+        );
+        view! {
+            <p>
+                {text}
+                <button
+                    type="button"
+                    on:click=move |_| {
+                        edit(editor, |plan| change_floor(plan, index, |f| f.shift = shift))
+                    }
+                >
+                    "Use"
+                </button>
+            </p>
+        }
+    };
+    view! {
+        <div class="buttons">
+            <button type="button" on:click=search>"Find best start"</button>
+        </div>
+        {move || {
+            found
+                .get()
+                .map(|best| {
+                    view! {
+                        <p>
+                            {format!(
+                                "Now: {} panels, {} packs, {} warnings.",
+                                best.current.panels,
+                                best.current.packs,
+                                best.current.warnings,
+                            )}
+                        </p>
+                        {option("Fewest panels", best.fewest)}
+                        {match best.recommended {
+                            Some(recommended) => option("Recommended", recommended).into_any(),
+                            None => {
+                                view! { <p>"Every start has pieces that are too short."</p> }
+                                    .into_any()
+                            }
+                        }}
+                    }
+                })
+        }}
+        <small>
+            "Tries ten positions along the rows and four across, for the whole plan. "
+            "Recommended has no piece below the minimum sizes."
+        </small>
+    }
 }
 
 /// The number of panels in a pack: a whole number.

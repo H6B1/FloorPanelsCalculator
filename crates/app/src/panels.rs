@@ -279,6 +279,19 @@ fn Results(
         }
     });
     let has_reuse = comparison.is_some();
+    let cuts = estimate.cut_list();
+    let cut_rows = cuts
+        .iter()
+        .map(|cut| {
+            view! {
+                <tr>
+                    <td>{cut.count}</td>
+                    <td>{format!("{} × {}", units.field(cut.length_mm), units.short(cut.width_mm))}</td>
+                </tr>
+            }
+        })
+        .collect_view();
+    let has_cuts = !cuts.is_empty();
 
     let zoom = move |factor: f64| view_box.update(|v| v.zoom(factor, v.centre()));
     let outline = plan.outline().to_vec();
@@ -342,6 +355,20 @@ fn Results(
                     <tbody>{product_rows}</tbody>
                 </table>
                 <ul class="notes">{notes}</ul>
+                {has_cuts
+                    .then(|| {
+                        view! {
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>"Cuts"</th>
+                                        <th>"Piece"</th>
+                                    </tr>
+                                </thead>
+                                <tbody>{cut_rows}</tbody>
+                            </table>
+                        }
+                    })}
                 <small>
                     "Reuse: panels laid today stay, lifted and cut ones are used again where the "
                     "lock edges allow it (heuristic). Broken panels are never reused."
