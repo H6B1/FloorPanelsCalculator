@@ -1,0 +1,63 @@
+{
+  "description": "A 100 mm wall at x = 4010 splits 6010 x 2010 mm into two regions. Left floor 3950 x 2000 mm: 10 rows of 4 panels, one cut each. Right floor 1940 x 2000 mm: 10 rows of 2 panels, one cut each.",
+  "project": {
+    "version": 2,
+    "plan": {
+      "outline": [
+        {
+          "x": 0,
+          "y": 0
+        },
+        {
+          "x": 6010,
+          "y": 0
+        },
+        {
+          "x": 6010,
+          "y": 2010
+        },
+        {
+          "x": 0,
+          "y": 2010
+        }
+      ],
+      "inner_walls": [
+        {
+          "start": {
+            "x": 4010,
+            "y": 0
+          },
+          "end": {
+            "x": 4010,
+            "y": 2010
+          },
+          "thickness_mm": 100
+        }
+      ],
+      "openings": []
+    },
+    "settings": {
+      "panel_length_mm": 1000,
+      "panel_width_mm": 200,
+      "panels_per_pack": 8,
+      "wall_gap_mm": 5,
+      "row_offsets_mm": [
+        0
+      ],
+      "offset_mode": "from_first_row",
+      "row_direction_deg": 0,
+      "spare_percent": 0,
+      "min_piece_mm": 300,
+      "min_row_width_mm": 50,
+      "price": null
+    }
+  },
+  "expected": {
+    "panels": 60,
+    "cut_panels": 20,
+    "spare_panels": 0,
+    "packs": 8,
+    "floor_area_m2": 11.78,
+    "cost": null
+  }
+}

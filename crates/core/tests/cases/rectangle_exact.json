@@ -1,32 +1,28 @@
 {
   "description": "A floor of 4000 x 2000 mm: 10 rows of 4 panels, nothing cut. Price per pack.",
   "project": {
-    "version": 1,
+    "version": 2,
     "plan": {
-      "rooms": [
+      "outline": [
         {
-          "name": "Room 1",
-          "corners": [
-            {
-              "x": 0,
-              "y": 0
-            },
-            {
-              "x": 4010,
-              "y": 0
-            },
-            {
-              "x": 4010,
-              "y": 2010
-            },
-            {
-              "x": 0,
-              "y": 2010
-            }
-          ],
-          "openings": []
+          "x": 0,
+          "y": 0
+        },
+        {
+          "x": 4010,
+          "y": 0
+        },
+        {
+          "x": 4010,
+          "y": 2010
+        },
+        {
+          "x": 0,
+          "y": 2010
         }
-      ]
+      ],
+      "inner_walls": [],
+      "openings": []
     },
     "settings": {
       "panel_length_mm": 1000,

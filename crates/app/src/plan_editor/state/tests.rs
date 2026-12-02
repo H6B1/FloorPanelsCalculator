@@ -1,20 +1,19 @@
-//! Using the editor: drawing rooms, adding doors, undoing.
+//! Using the editor: drawing the outline, inner walls, doors, dragging, undoing.
+
+use floor_core::OpeningKind;
 
 use super::*;
 
 const TOLERANCE: f64 = 50.0;
 
 fn click(editor: &mut EditorState, x: f64, y: f64) {
-    let input = OpeningInput {
-        width: 900.0,
-        from_corner: None,
-    };
-    editor.click(Point::new(x, y), TOLERANCE, false, input);
+    editor.click(Point::new(x, y), TOLERANCE, false, ToolInput::default());
 }
 
-/// An editor with one 4000 x 3000 mm room, drawn with the mouse.
-fn with_room() -> EditorState {
+/// An editor with a 4000 x 3000 mm outline, drawn with the mouse.
+fn with_outline() -> EditorState {
     let mut editor = EditorState::default();
+    editor.set_tool(Tool::Outline);
     for (x, y) in [
         (0.0, 0.0),
         (4000.0, 0.0),
@@ -27,249 +26,284 @@ fn with_room() -> EditorState {
     editor
 }
 
-#[test]
-fn clicking_corners_and_returning_to_the_start_makes_a_room() {
-    let editor = with_room();
+/// The same, with a wall down the middle.
+fn with_wall() -> EditorState {
+    let mut editor = with_outline();
+    editor.set_tool(Tool::Wall);
+    click(&mut editor, 2000.0, 0.0);
+    click(&mut editor, 2000.0, 3000.0);
+    editor
+}
 
-    assert_eq!(editor.plan.rooms().len(), 1);
-    assert_eq!(editor.plan.rooms()[0].name(), "Room 1");
+fn drag(editor: &mut EditorState, from: (f64, f64), to: (f64, f64)) {
+    editor.tool = Tool::Select;
+    editor.begin_drag(Point::new(from.0, from.1), TOLERANCE);
+    editor.drag_to(Point::new(to.0, to.1), TOLERANCE, false);
+    editor.end_drag();
+}
+
+// ----- the outline -----
+
+#[test]
+fn clicking_corners_and_returning_to_the_start_creates_the_outline() {
+    let editor = with_outline();
+
+    assert_eq!(editor.plan.outline().len(), 4);
     assert!(editor.draft.is_empty());
+    assert_eq!(editor.tool, Tool::Select);
+    assert_eq!(editor.selection, Some(Item::Outline));
 }
 
 #[test]
-fn a_room_can_be_typed_wall_by_wall() {
+fn the_outline_can_be_typed_wall_by_wall() {
     let mut editor = EditorState::default();
+    editor.set_tool(Tool::Outline);
     editor.add_wall(4000.0, 0.0);
     editor.add_wall(3000.0, 90.0);
     editor.add_wall(4000.0, 180.0);
-    editor.add_wall(3000.0, 270.0); // back at the start, so the room closes
+    editor.add_wall(3000.0, 270.0); // back at the start, so the outline closes
 
-    assert_eq!(editor.plan, with_room().plan);
+    assert_eq!(editor.plan, with_outline().plan);
 }
 
 #[test]
-fn a_room_can_be_closed_with_the_button() {
+fn an_invalid_outline_stays_on_screen_with_a_message() {
     let mut editor = EditorState::default();
+    editor.set_tool(Tool::Outline);
     editor.add_wall(3000.0, 0.0);
-    editor.add_wall(2000.0, 90.0);
-    editor.close_room();
+    editor.close_outline(); // only two corners
 
-    assert_eq!(editor.plan.rooms()[0].wall_count(), 3);
-}
-
-#[test]
-fn an_invalid_shape_stays_on_screen_with_a_message() {
-    let mut editor = EditorState::default();
-    editor.add_wall(3000.0, 0.0);
-    editor.close_room(); // only two corners
-
-    assert!(editor.plan.rooms().is_empty());
+    assert!(editor.plan.outline().is_empty());
     assert_eq!(editor.draft.len(), 2);
+    assert!(editor.message.is_some());
+}
+
+#[test]
+fn there_can_only_be_one_outline() {
+    let mut editor = with_outline();
+
+    editor.set_tool(Tool::Outline);
+
+    assert_eq!(editor.tool, Tool::Select);
+    assert!(editor.message.is_some());
+}
+
+#[test]
+fn other_tools_need_an_outline_first() {
+    let mut editor = EditorState::default();
+
+    editor.set_tool(Tool::Wall);
+
+    assert_eq!(editor.tool, Tool::Select);
     assert!(editor.message.is_some());
 }
 
 #[test]
 fn clicking_twice_on_one_spot_adds_only_one_corner() {
     let mut editor = EditorState::default();
+    editor.set_tool(Tool::Outline);
     click(&mut editor, 0.0, 0.0);
     click(&mut editor, 0.0, 0.0);
 
     assert_eq!(editor.draft.len(), 1);
 }
 
+// ----- corners -----
+
+#[test]
+fn a_corner_can_be_added_on_a_wall_and_dragged_to_make_an_l_shape() {
+    let mut editor = with_outline();
+    editor.set_tool(Tool::AddPoint);
+    click(&mut editor, 4010.0, 1000.0);
+
+    assert_eq!(editor.plan.outline().len(), 5);
+    assert_eq!(editor.selection, Some(Item::Corner(2)));
+
+    editor.set_tool(Tool::AddPoint);
+    click(&mut editor, 2000.0, 3010.0);
+    drag(&mut editor, (4000.0, 1000.0), (2000.0, 1000.0));
+
+    assert_eq!(editor.plan.outline().len(), 6);
+    assert_eq!(editor.plan.outline()[2], Point::new(2000.0, 1000.0));
+}
+
+#[test]
+fn clicking_away_from_the_outline_with_the_corner_tool_explains() {
+    let mut editor = with_outline();
+    editor.set_tool(Tool::AddPoint);
+    click(&mut editor, 2000.0, 1500.0);
+
+    assert_eq!(
+        editor.message.as_deref(),
+        Some("Click on a wall of the outline.")
+    );
+    assert_eq!(editor.plan.outline().len(), 4);
+}
+
+#[test]
+fn a_selected_corner_can_be_deleted() {
+    let mut editor = with_outline();
+    editor.select(Some(Item::Corner(3)));
+
+    editor.delete_selected();
+
+    assert_eq!(editor.plan.outline().len(), 3);
+    assert_eq!(editor.selection, None);
+}
+
+#[test]
+fn deleting_the_outline_deletes_everything_and_asks_for_a_new_one() {
+    let mut editor = with_wall();
+    editor.select(Some(Item::Outline));
+
+    editor.delete_selected();
+
+    assert_eq!(editor.plan, Plan::default());
+    assert_eq!(editor.tool, Tool::Outline);
+
+    editor.undo();
+    assert_eq!(editor.plan.inner_walls().len(), 1);
+}
+
+#[test]
+fn an_outside_wall_cannot_be_deleted() {
+    let mut editor = with_outline();
+    editor.select(Some(Item::Wall(WallRef::Outline(0))));
+
+    editor.delete_selected();
+
+    assert!(editor.message.is_some());
+    assert_eq!(editor.plan.outline().len(), 4);
+}
+
+// ----- inner walls -----
+
+#[test]
+fn an_inner_wall_takes_two_clicks_and_is_selected() {
+    let editor = with_wall();
+
+    assert_eq!(editor.plan.inner_walls().len(), 1);
+    assert_eq!(editor.plan.inner_walls()[0].thickness_mm, 100.0);
+    assert_eq!(editor.selection, Some(Item::Wall(WallRef::Inner(0))));
+    assert!(editor.draft.is_empty());
+}
+
+#[test]
+fn an_inner_wall_snaps_onto_the_walls_it_meets() {
+    let mut editor = with_outline();
+    editor.set_tool(Tool::Wall);
+    // Clicks a few millimetres from the outline.
+    click(&mut editor, 2000.0, 12.0);
+    click(&mut editor, 2000.0, 2995.0);
+
+    let wall = editor.plan.inner_walls()[0];
+    assert_eq!(wall.start, Point::new(2000.0, 0.0));
+    assert_eq!(wall.end, Point::new(2000.0, 3000.0));
+}
+
+#[test]
+fn a_second_inner_wall_can_end_on_the_first() {
+    let mut editor = with_wall();
+    editor.set_tool(Tool::Wall);
+    click(&mut editor, 4000.0, 1500.0);
+    click(&mut editor, 2020.0, 1500.0);
+
+    assert_eq!(editor.plan.inner_walls()[1].end, Point::new(2000.0, 1500.0));
+}
+
+#[test]
+fn a_wall_outside_the_outline_is_refused_and_the_drawing_continues() {
+    let mut editor = with_outline();
+    editor.set_tool(Tool::Wall);
+    click(&mut editor, 2000.0, 0.0);
+    click(&mut editor, 9000.0, 0.0);
+
+    assert!(editor.plan.inner_walls().is_empty());
+    assert!(editor.message.is_some());
+    assert_eq!(editor.draft.len(), 1);
+}
+
+#[test]
+fn the_thickness_of_a_new_wall_is_the_typed_one() {
+    let mut editor = with_outline();
+    editor.set_tool(Tool::Wall);
+    let input = ToolInput {
+        thickness: 250.0,
+        ..ToolInput::default()
+    };
+    editor.click(Point::new(2000.0, 0.0), TOLERANCE, false, input);
+    editor.click(Point::new(2000.0, 3000.0), TOLERANCE, false, input);
+
+    assert_eq!(editor.plan.inner_walls()[0].thickness_mm, 250.0);
+}
+
+#[test]
+fn an_inner_wall_can_be_deleted_with_its_doors() {
+    let mut editor = with_wall();
+    editor.set_tool(Tool::Opening(OpeningKind::Door));
+    click(&mut editor, 2000.0, 1000.0);
+    editor.select(Some(Item::Wall(WallRef::Inner(0))));
+
+    editor.delete_selected();
+
+    assert!(editor.plan.inner_walls().is_empty());
+    assert!(editor.plan.openings().is_empty());
+}
+
+// ----- doors and windows -----
+
 #[test]
 fn a_door_is_centred_where_the_wall_is_clicked() {
-    let mut editor = with_room();
-    editor.tool = Tool::Opening(OpeningKind::Door);
+    let mut editor = with_outline();
+    editor.set_tool(Tool::Opening(OpeningKind::Door));
     click(&mut editor, 2000.0, 20.0);
 
-    let door = editor.plan.rooms()[0].openings()[0];
-    assert_eq!((door.wall, door.offset_mm), (0, 1550.0));
+    let door = editor.plan.openings()[0];
+    assert_eq!((door.host, door.offset_mm), (WallRef::Outline(0), 1550.0));
+    assert_eq!(editor.selection, Some(Item::Opening(0)));
+}
+
+#[test]
+fn a_door_can_be_put_into_an_inner_wall() {
+    let mut editor = with_wall();
+    editor.set_tool(Tool::Opening(OpeningKind::Door));
+    click(&mut editor, 2010.0, 1500.0);
+
+    let door = editor.plan.openings()[0];
+    assert_eq!(door.host, WallRef::Inner(0));
+    assert_eq!(door.offset_mm, 1050.0);
 }
 
 #[test]
 fn a_door_clicked_near_a_corner_stays_on_the_wall() {
-    let mut editor = with_room();
-    editor.tool = Tool::Opening(OpeningKind::Door);
+    let mut editor = with_outline();
+    editor.set_tool(Tool::Opening(OpeningKind::Door));
     click(&mut editor, 3990.0, 0.0);
 
-    assert_eq!(editor.plan.rooms()[0].openings()[0].offset_mm, 3100.0);
+    assert_eq!(editor.plan.openings()[0].offset_mm, 3100.0);
 }
 
 #[test]
 fn clicking_away_from_walls_explains_what_to_do() {
-    let mut editor = with_room();
-    editor.tool = Tool::Opening(OpeningKind::Window);
+    let mut editor = with_outline();
+    editor.set_tool(Tool::Opening(OpeningKind::Window));
     click(&mut editor, 2000.0, 1500.0);
 
     assert_eq!(editor.message.as_deref(), Some("Click on a wall."));
 }
 
 #[test]
-fn undo_removes_corners_first_and_then_changes() {
-    let mut editor = with_room();
-    click(&mut editor, 6000.0, 0.0);
-
-    editor.undo(); // the corner just clicked
-    assert!(editor.draft.is_empty());
-    assert_eq!(editor.plan.rooms().len(), 1);
-
-    editor.undo(); // the room
-    assert!(editor.plan.rooms().is_empty());
-
-    editor.redo();
-    assert_eq!(editor.plan.rooms().len(), 1);
-}
-
-#[test]
-fn a_new_change_clears_redo() {
-    let mut editor = with_room();
-    editor.undo();
-    editor.add_wall(1000.0, 0.0);
-    editor.add_wall(1000.0, 90.0);
-    editor.close_room();
-
-    assert!(!editor.can_redo());
-}
-
-#[test]
-fn a_refused_change_is_not_added_to_the_history() {
-    let mut editor = with_room();
-    assert!(!editor.edit(|plan| plan.remove_room(5)));
-
-    editor.undo();
-
-    assert!(editor.plan.rooms().is_empty());
-}
-
-#[test]
-fn room_names_are_not_repeated_after_deleting() {
-    let mut editor = with_room();
-    editor.add_wall(1000.0, 0.0);
-    editor.add_wall(1000.0, 90.0);
-    editor.close_room(); // Room 2
-    editor.edit(|plan| plan.remove_room(0));
-    editor.add_wall(2000.0, 0.0);
-    editor.add_wall(2000.0, 90.0);
-    editor.close_room();
-
-    let names: Vec<&str> = editor.plan.rooms().iter().map(|r| r.name()).collect();
-    assert_eq!(names, ["Room 2", "Room 3"]);
-}
-
-/// Drags from one point to another with the move tool.
-fn drag(editor: &mut EditorState, from: (f64, f64), to: (f64, f64)) {
-    editor.tool = Tool::Move;
-    editor.begin_drag(Point::new(from.0, from.1), TOLERANCE);
-    editor.drag_to(Point::new(to.0, to.1), TOLERANCE, false);
-    editor.end_drag();
-}
-
-fn corner(editor: &EditorState, index: usize) -> Point {
-    editor.plan.rooms()[0].corners()[index]
-}
-
-#[test]
-fn the_move_tool_picks_corners_before_openings_and_walls() {
-    let mut editor = with_room();
-    editor.tool = Tool::Opening(OpeningKind::Door);
-    click(&mut editor, 2000.0, 0.0);
-    let at = |x, y| editor.handle_at(Point::new(x, y), TOLERANCE);
-
-    assert_eq!(at(10.0, 10.0), Some(Handle::Corner { room: 0, corner: 0 }));
-    assert_eq!(
-        at(2000.0, 10.0),
-        Some(Handle::Opening { room: 0, index: 0 })
-    );
-    assert_eq!(at(500.0, 10.0), Some(Handle::Wall { room: 0, wall: 0 }));
-    assert_eq!(at(2000.0, 1500.0), None);
-}
-
-#[test]
-fn dragging_a_wall_extends_the_room() {
-    let mut editor = with_room();
-
-    // Sideways movement along the wall is ignored.
-    drag(&mut editor, (4000.0, 1500.0), (4603.0, 1900.0));
-
-    assert_eq!(corner(&editor, 1), Point::new(4600.0, 0.0));
-    assert_eq!(corner(&editor, 2), Point::new(4600.0, 3000.0));
-}
-
-#[test]
-fn a_dragged_corner_lines_up_with_the_others() {
-    let mut editor = with_room();
-
-    drag(&mut editor, (4000.0, 3000.0), (5000.0, 3030.0));
-
-    assert_eq!(corner(&editor, 2), Point::new(5000.0, 3000.0));
-}
-
-#[test]
-fn a_whole_drag_is_undone_in_one_step() {
-    let mut editor = with_room();
-    editor.tool = Tool::Move;
-    editor.begin_drag(Point::new(4000.0, 1500.0), TOLERANCE);
-    for x in [4100.0, 4200.0, 4300.0] {
-        editor.drag_to(Point::new(x, 1500.0), TOLERANCE, false);
-    }
-    editor.end_drag();
-
-    editor.undo();
-
-    assert_eq!(editor.plan, with_room().plan);
-}
-
-#[test]
-fn an_impossible_drag_keeps_the_last_good_shape() {
-    let mut editor = with_room();
-    editor.tool = Tool::Move;
-    editor.begin_drag(Point::new(4000.0, 1500.0), TOLERANCE);
-    editor.drag_to(Point::new(3000.0, 1500.0), TOLERANCE, false);
-    editor.drag_to(Point::new(-500.0, 1500.0), TOLERANCE, false);
-
-    assert_eq!(corner(&editor, 1), Point::new(3000.0, 0.0));
-    assert!(editor.message.is_some());
-}
-
-#[test]
-fn clicking_without_moving_changes_nothing() {
-    let mut editor = with_room();
-    drag(&mut editor, (4000.0, 1500.0), (4000.0, 1500.0));
-
-    editor.undo(); // undoes drawing the room, not an empty drag
-
-    assert!(editor.plan.rooms().is_empty());
-}
-
-#[test]
-fn a_door_can_be_dragged_to_another_wall() {
-    let mut editor = with_room();
-    editor.tool = Tool::Opening(OpeningKind::Door);
-    click(&mut editor, 2000.0, 0.0);
-
-    drag(&mut editor, (2000.0, 0.0), (4000.0, 700.0));
-
-    let door = editor.plan.rooms()[0].openings()[0];
-    assert_eq!((door.wall, door.offset_mm), (1, 250.0));
-}
-
-#[test]
 fn the_preview_matches_what_a_click_creates() {
-    let mut editor = with_room();
-    editor.tool = Tool::Opening(OpeningKind::Door);
-    let input = OpeningInput {
-        width: 900.0,
-        from_corner: None,
-    };
+    let mut editor = with_outline();
+    editor.set_tool(Tool::Opening(OpeningKind::Door));
     let at = Point::new(1234.0, 15.0);
     let preview = editor
-        .placement(OpeningKind::Door, at, TOLERANCE, input)
+        .placement(OpeningKind::Door, at, TOLERANCE, ToolInput::default())
         .unwrap();
 
-    editor.click(at, TOLERANCE, false, input);
+    editor.click(at, TOLERANCE, false, ToolInput::default());
 
-    assert_eq!(editor.plan.rooms()[0].openings(), [preview.opening]);
+    assert_eq!(editor.plan.openings(), [preview]);
 }
 
 #[test]
@@ -284,23 +318,234 @@ fn a_distance_too_large_for_the_wall_is_limited() {
     assert_eq!(offset_on_wall(1000.0, 100.0, 900.0, Some(500.0)), 100.0);
 }
 
+// ----- selecting and dragging -----
+
+#[test]
+fn the_select_tool_picks_corners_before_openings_and_walls() {
+    let mut editor = with_wall();
+    editor.set_tool(Tool::Opening(OpeningKind::Door));
+    click(&mut editor, 1000.0, 0.0);
+    let at = |editor: &EditorState, x, y| editor.handle_at(Point::new(x, y), TOLERANCE);
+
+    assert_eq!(at(&editor, 10.0, 10.0), Some(Handle::Corner(0)));
+    assert_eq!(
+        at(&editor, 2000.0, 20.0),
+        Some(Handle::InnerEnd(0, End::Start))
+    );
+    assert_eq!(at(&editor, 1000.0, 10.0), Some(Handle::Opening(0)));
+    assert_eq!(
+        at(&editor, 3000.0, 10.0),
+        Some(Handle::Wall(WallRef::Outline(0)))
+    );
+    assert_eq!(
+        at(&editor, 2000.0, 1500.0),
+        Some(Handle::Wall(WallRef::Inner(0)))
+    );
+    assert_eq!(at(&editor, 1000.0, 1500.0), None);
+}
+
+#[test]
+fn clicking_empty_floor_selects_its_region() {
+    let mut editor = with_wall();
+    editor.tool = Tool::Select;
+
+    editor.begin_drag(Point::new(3000.0, 1500.0), TOLERANCE);
+    assert_eq!(editor.selection, Some(Item::Region(1)));
+
+    editor.begin_drag(Point::new(9000.0, 9000.0), TOLERANCE);
+    assert_eq!(editor.selection, None);
+}
+
+#[test]
+fn dragging_a_wall_of_the_outline_extends_the_room() {
+    let mut editor = with_outline();
+
+    // Sideways movement along the wall is ignored.
+    drag(&mut editor, (4000.0, 1500.0), (4603.0, 1900.0));
+
+    assert_eq!(editor.plan.outline()[1], Point::new(4600.0, 0.0));
+    assert_eq!(editor.plan.outline()[2], Point::new(4600.0, 3000.0));
+}
+
+#[test]
+fn a_dragged_corner_lines_up_with_the_others() {
+    let mut editor = with_outline();
+
+    drag(&mut editor, (4000.0, 3000.0), (5000.0, 3030.0));
+
+    assert_eq!(editor.plan.outline()[2], Point::new(5000.0, 3000.0));
+}
+
+#[test]
+fn an_end_of_an_inner_wall_can_be_dragged_along_the_outline() {
+    let mut editor = with_wall();
+
+    drag(&mut editor, (2000.0, 3000.0), (3000.0, 3010.0));
+
+    let wall = editor.plan.inner_walls()[0];
+    assert_eq!(wall.end, Point::new(3000.0, 3000.0));
+    assert_eq!(wall.start, Point::new(2000.0, 0.0));
+}
+
+#[test]
+fn a_whole_inner_wall_can_be_dragged() {
+    let mut editor = with_wall();
+
+    drag(&mut editor, (2000.0, 1500.0), (2503.0, 1500.0));
+
+    let wall = editor.plan.inner_walls()[0];
+    assert_eq!(wall.start, Point::new(2500.0, 0.0));
+    assert_eq!(wall.end, Point::new(2500.0, 3000.0));
+}
+
+#[test]
+fn an_inner_wall_cannot_be_dragged_out_of_the_outline() {
+    let mut editor = with_wall();
+
+    // The wall spans the whole height, so moving it down leaves the outline.
+    drag(&mut editor, (2000.0, 1500.0), (2000.0, 1700.0));
+
+    assert_eq!(editor.plan.inner_walls()[0].start, Point::new(2000.0, 0.0));
+}
+
+#[test]
+fn a_whole_drag_is_undone_in_one_step() {
+    let mut editor = with_outline();
+    editor.tool = Tool::Select;
+    editor.begin_drag(Point::new(4000.0, 1500.0), TOLERANCE);
+    for x in [4100.0, 4200.0, 4300.0] {
+        editor.drag_to(Point::new(x, 1500.0), TOLERANCE, false);
+    }
+    editor.end_drag();
+
+    editor.undo();
+
+    assert_eq!(editor.plan, with_outline().plan);
+}
+
+#[test]
+fn an_impossible_drag_keeps_the_last_good_shape() {
+    let mut editor = with_outline();
+    editor.tool = Tool::Select;
+    editor.begin_drag(Point::new(4000.0, 1500.0), TOLERANCE);
+    editor.drag_to(Point::new(3000.0, 1500.0), TOLERANCE, false);
+    editor.drag_to(Point::new(-500.0, 1500.0), TOLERANCE, false);
+
+    assert_eq!(editor.plan.outline()[1], Point::new(3000.0, 0.0));
+    assert!(editor.message.is_some());
+}
+
+#[test]
+fn clicking_without_moving_changes_nothing() {
+    let mut editor = with_outline();
+    drag(&mut editor, (4000.0, 1500.0), (4000.0, 1500.0));
+
+    editor.undo(); // undoes creating the outline, not an empty drag
+
+    assert!(editor.plan.outline().is_empty());
+}
+
+#[test]
+fn a_door_can_be_dragged_to_another_wall() {
+    let mut editor = with_outline();
+    editor.set_tool(Tool::Opening(OpeningKind::Door));
+    click(&mut editor, 2000.0, 0.0);
+
+    drag(&mut editor, (2000.0, 0.0), (4000.0, 700.0));
+
+    let door = editor.plan.openings()[0];
+    assert_eq!((door.host, door.offset_mm), (WallRef::Outline(1), 250.0));
+}
+
+// ----- cancelling and history -----
+
+#[test]
+fn cancelling_drops_a_drawing_but_keeps_the_tool() {
+    let mut editor = EditorState::default();
+    editor.set_tool(Tool::Outline);
+    click(&mut editor, 0.0, 0.0);
+    click(&mut editor, 3000.0, 0.0);
+
+    editor.cancel();
+
+    assert!(editor.draft.is_empty());
+    assert_eq!(editor.tool, Tool::Outline);
+}
+
+#[test]
+fn cancelling_step_by_step_ends_with_nothing_selected() {
+    let mut editor = with_outline();
+    editor.set_tool(Tool::Opening(OpeningKind::Door));
+
+    editor.cancel();
+    assert_eq!(editor.tool, Tool::Select);
+    assert_eq!(editor.selection, Some(Item::Outline));
+
+    editor.cancel();
+    assert_eq!(editor.selection, None);
+    // Nothing was lost.
+    assert_eq!(editor.plan.outline().len(), 4);
+}
+
+#[test]
+fn undo_removes_drawn_points_first_and_then_changes() {
+    let mut editor = with_wall();
+    editor.set_tool(Tool::Wall);
+    click(&mut editor, 1000.0, 0.0);
+
+    editor.undo(); // the start of a wall
+    assert!(editor.draft.is_empty());
+    assert_eq!(editor.plan.inner_walls().len(), 1);
+
+    editor.undo(); // the wall
+    assert!(editor.plan.inner_walls().is_empty());
+    assert_eq!(editor.selection, None);
+
+    editor.redo();
+    assert_eq!(editor.plan.inner_walls().len(), 1);
+}
+
+#[test]
+fn a_new_change_clears_redo() {
+    let mut editor = with_wall();
+    editor.undo();
+    editor.set_tool(Tool::Wall);
+    click(&mut editor, 1000.0, 0.0);
+    click(&mut editor, 1000.0, 3000.0);
+
+    assert!(!editor.can_redo());
+}
+
+#[test]
+fn a_refused_change_is_not_added_to_the_history() {
+    let mut editor = with_outline();
+    assert!(!editor.edit(|plan| plan.remove_inner_wall(5)));
+
+    editor.undo();
+
+    assert!(editor.plan.outline().is_empty());
+}
+
 #[test]
 fn a_loaded_plan_has_nothing_to_undo() {
-    let editor = EditorState::with_plan(with_room().plan);
+    let editor = EditorState::with_plan(with_wall().plan);
 
-    assert_eq!(editor.plan.rooms().len(), 1);
+    assert_eq!(editor.plan.inner_walls().len(), 1);
     assert!(!editor.can_undo());
+    assert_eq!(editor.tool, Tool::Select);
+    assert_eq!(EditorState::with_plan(Plan::default()).tool, Tool::Outline);
 }
 
 #[test]
 fn replacing_the_plan_can_be_undone() {
-    let mut editor = with_room();
-    click(&mut editor, 6000.0, 0.0); // a half-drawn room is dropped
+    let mut editor = with_wall();
+    editor.set_tool(Tool::Wall);
+    click(&mut editor, 1000.0, 0.0); // a half-drawn wall is dropped
 
     editor.replace_plan(Plan::default());
-    assert!(editor.plan.rooms().is_empty());
+    assert!(editor.plan.outline().is_empty());
     assert!(editor.draft.is_empty());
 
     editor.undo();
-    assert_eq!(editor.plan, with_room().plan);
+    assert_eq!(editor.plan, with_wall().plan);
 }

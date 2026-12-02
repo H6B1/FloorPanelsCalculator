@@ -1,47 +1,45 @@
-//! The floor plan editor.
+//! The floor plan editor, laid out like a 3D program: tools on top, the list of
+//! objects on the left, the drawing in the middle and the properties of the
+//! selected object on the right.
 //!
 //! - `state`: what the editor does (no browser code, fully tested).
 //! - `snap`: magnetic drawing.
 //! - `view`: zooming and panning.
 //! - `canvas`: the drawing and the mouse.
-//! - `sidebar`: typed input and the room list.
+//! - `outliner`: the list of objects.
+//! - `properties`: the variables of the selected object.
 
 mod canvas;
-mod sidebar;
+mod outliner;
+mod properties;
 mod snap;
 mod state;
 mod view;
 
-use floor_core::{OpeningKind, Point};
+use floor_core::OpeningKind;
 use leptos::prelude::*;
 
 use crate::calculation::number;
 use canvas::Canvas;
-pub use sidebar::status_label;
-use sidebar::{RoomList, ToolPanel};
+use outliner::Outliner;
+use properties::Properties;
 pub use state::EditorState;
-use state::{OpeningInput, Tool};
+use state::{Tool, ToolInput};
 pub use view::ViewBox;
 
 #[component]
 pub fn PlanEditor(editor: RwSignal<EditorState>, view_box: RwSignal<ViewBox>) -> impl IntoView {
     let door_width = RwSignal::new(String::from("900"));
     let window_width = RwSignal::new(String::from("1200"));
-
     let from_corner = RwSignal::new(String::new());
+    let thickness = RwSignal::new(String::from("100"));
 
-    // The typed settings of the active door or window tool. The other tools do
-    // not use them, so they get zeros.
-    let opening_input = Signal::derive(move || {
+    // The typed settings of the drawing tools, if they are numbers.
+    let tool_input = Signal::derive(move || {
         let width = match editor.with(|e| e.tool) {
-            Tool::Draw | Tool::Move => {
-                return Some(OpeningInput {
-                    width: 0.0,
-                    from_corner: None,
-                });
-            }
             Tool::Opening(OpeningKind::Door) => door_width.get(),
             Tool::Opening(OpeningKind::Window) => window_width.get(),
+            _ => String::from("0"),
         };
         let typed = from_corner.get();
         let from_corner = if typed.trim().is_empty() {
@@ -49,9 +47,10 @@ pub fn PlanEditor(editor: RwSignal<EditorState>, view_box: RwSignal<ViewBox>) ->
         } else {
             Some(number("From closest corner", &typed).ok()?)
         };
-        Some(OpeningInput {
-            width: number("Width", &width).ok()?,
+        Some(ToolInput {
+            opening_width: number("Width", &width).ok()?,
             from_corner,
+            thickness: number("Thickness", &thickness.get()).ok()?,
         })
     });
 
@@ -60,59 +59,83 @@ pub fn PlanEditor(editor: RwSignal<EditorState>, view_box: RwSignal<ViewBox>) ->
             <button
                 type="button"
                 aria-pressed=move || (editor.with(|e| e.tool) == tool).to_string()
-                on:click=move |_| {
-                    editor
-                        .update(|e| {
-                            e.tool = tool;
-                            e.message = None;
-                        })
-                }
+                on:click=move |_| editor.update(|e| e.set_tool(tool))
             >
                 {text}
             </button>
         }
     };
+
+    // Escape does the same as a right click, and Delete removes the selection,
+    // unless a field is being edited.
+    window_event_listener(leptos::ev::keydown, move |event| {
+        use leptos::wasm_bindgen::JsCast;
+        let typing = event
+            .target()
+            .and_then(|target| target.dyn_into::<leptos::web_sys::Element>().ok())
+            .is_some_and(|element| matches!(element.tag_name().as_str(), "INPUT" | "SELECT"));
+        if typing {
+            return;
+        }
+        match event.key().as_str() {
+            "Escape" => editor.update(EditorState::cancel),
+            "Delete" | "Backspace" => editor.update(EditorState::delete_selected),
+            _ => {}
+        }
+    });
+
     let zoom = move |factor: f64| view_box.update(|v| v.zoom(factor, v.centre()));
     let fit = move |_| {
-        let mut points: Vec<Point> = editor.with_untracked(EditorState::corners);
-        points.extend(editor.with_untracked(|e| e.draft.clone()));
-        view_box.set(ViewBox::fit(&points));
+        let points = editor.with_untracked(|e| {
+            let mut points = e.snap_points();
+            points.extend(e.draft.iter().copied());
+            points
+        });
+        let aspect = view_box.with_untracked(|v| v.aspect);
+        view_box.set(ViewBox::fit(&points, aspect));
     };
 
     view! {
-        <p>"Draw your rooms. Changes are saved in this browser automatically."</p>
-        <div class="toolbar">
-            {tool_button(Tool::Draw, "Walls")}
-            {tool_button(Tool::Move, "Move")}
-            {tool_button(Tool::Opening(OpeningKind::Door), "Door")}
-            {tool_button(Tool::Opening(OpeningKind::Window), "Window")}
-            <span class="gap"></span>
-            <button
-                type="button"
-                disabled=move || !editor.with(EditorState::can_undo)
-                on:click=move |_| editor.update(EditorState::undo)
-            >
-                "Undo"
-            </button>
-            <button
-                type="button"
-                disabled=move || !editor.with(EditorState::can_redo)
-                on:click=move |_| editor.update(EditorState::redo)
-            >
-                "Redo"
-            </button>
-            <span class="gap"></span>
-            <button type="button" on:click=move |_| zoom(0.8)>"Zoom in"</button>
-            <button type="button" on:click=move |_| zoom(1.25)>"Zoom out"</button>
-            <button type="button" on:click=fit>"Show all"</button>
-        </div>
-        <p class="error" aria-live="polite">{move || editor.with(|e| e.message.clone())}</p>
-        <div class="columns">
-            <aside>
-                <ToolPanel editor door_width window_width from_corner />
-                <RoomList editor />
+        <div class="workspace">
+            <div class="toolbar">
+                {tool_button(Tool::Select, "Select")}
+                {tool_button(Tool::Outline, "Outline")}
+                {tool_button(Tool::Wall, "Inner wall")}
+                {tool_button(Tool::AddPoint, "Add corner")}
+                {tool_button(Tool::Opening(OpeningKind::Door), "Door")}
+                {tool_button(Tool::Opening(OpeningKind::Window), "Window")}
+                <span class="gap"></span>
+                <button
+                    type="button"
+                    disabled=move || !editor.with(EditorState::can_undo)
+                    on:click=move |_| editor.update(EditorState::undo)
+                >
+                    "Undo"
+                </button>
+                <button
+                    type="button"
+                    disabled=move || !editor.with(EditorState::can_redo)
+                    on:click=move |_| editor.update(EditorState::redo)
+                >
+                    "Redo"
+                </button>
+                <span class="gap"></span>
+                <button type="button" on:click=move |_| zoom(0.8)>"Zoom in"</button>
+                <button type="button" on:click=move |_| zoom(1.25)>"Zoom out"</button>
+                <button type="button" on:click=fit>"Show all"</button>
+                <span class="message error" aria-live="polite">
+                    {move || editor.with(|e| e.message.clone())}
+                </span>
+            </div>
+            <aside class="outliner">
+                <Outliner editor />
             </aside>
-            <Canvas editor view_box opening_input />
+            <div class="canvas-area">
+                <Canvas editor view_box tool_input />
+            </div>
+            <aside class="properties">
+                <Properties editor door_width window_width from_corner thickness />
+            </aside>
         </div>
     }
 }

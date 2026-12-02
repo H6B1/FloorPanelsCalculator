@@ -7,6 +7,7 @@ fn view() -> ViewBox {
         x: 0.0,
         y: 0.0,
         width: 10_000.0,
+        aspect: 0.7,
     }
 }
 
@@ -47,7 +48,7 @@ fn dragging_right_shows_what_is_to_the_left() {
 
 #[test]
 fn fit_centres_the_points() {
-    let v = ViewBox::fit(&[Point::new(0.0, 0.0), Point::new(4_000.0, 2_000.0)]);
+    let v = ViewBox::fit(&[Point::new(0.0, 0.0), Point::new(4_000.0, 2_000.0)], 0.7);
 
     assert_eq!(v.centre(), Point::new(2_000.0, 1_000.0));
     assert!(v.width >= 4_000.0);
@@ -55,5 +56,37 @@ fn fit_centres_the_points() {
 
 #[test]
 fn fit_without_points_gives_the_starting_view() {
-    assert_eq!(ViewBox::fit(&[]), ViewBox::default());
+    assert_eq!(ViewBox::fit(&[], 0.7), ViewBox::default());
+}
+
+#[test]
+fn a_wider_drawing_area_shows_less_height_around_the_same_middle() {
+    let mut v = view();
+    let before = v.centre();
+
+    v.set_aspect(0.5);
+
+    assert_eq!(v.height(), 5_000.0);
+    assert_eq!(v.centre(), before);
+}
+
+#[test]
+fn nonsense_shapes_are_ignored() {
+    let mut v = view();
+
+    v.set_aspect(0.0);
+    v.set_aspect(f64::NAN);
+
+    assert_eq!(v, view());
+}
+
+#[test]
+fn more_space_makes_the_view_larger_around_the_same_middle() {
+    let points = [Point::new(0.0, 0.0), Point::new(4_000.0, 2_000.0)];
+
+    let tight = ViewBox::fit_with_space(&points, 0.7, 1.0);
+    let roomy = ViewBox::fit_with_space(&points, 0.7, 1.5);
+
+    assert_eq!(roomy.centre(), tight.centre());
+    assert_eq!(roomy.width, tight.width * 1.5);
 }

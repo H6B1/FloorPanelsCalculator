@@ -1,36 +1,213 @@
-/* Basic styling. */
+/* Basic styling. The page is as tall as the window and never scrolls; the
+   panels inside it do, like in a 3D program. */
 :root {
   color-scheme: light dark;
   font-family: system-ui, sans-serif;
-  line-height: 1.5;
+  line-height: 1.4;
+  --accent: #2b5f9e;
+  --line: gray;
 }
 
-body {
-  max-width: 80rem;
-  margin: 0 auto;
-  padding: 1rem;
+* {
+  box-sizing: border-box;
 }
 
 [hidden] {
   display: none !important;
 }
 
-/* Form and results side by side; stacked on narrow screens. */
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  padding: 0.5rem 0.75rem;
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+h3 {
+  margin: 0.75rem 0 0.25rem;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  opacity: 0.7;
+}
+
+button {
+  font: inherit;
+}
+
+button[aria-pressed="true"] {
+  background: var(--accent);
+  color: white;
+}
+
+/* ---- the header ---- */
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1rem;
+  padding-bottom: 0.5rem;
+}
+
+header .toolbar {
+  flex: 1;
+}
+
+header .error {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.toolbar,
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.toolbar .gap {
+  width: 0.75rem;
+}
+
+.toolbar .spacer {
+  flex: 1;
+}
+
+.error {
+  color: light-dark(#a40000, #ff8a80);
+}
+
+/* A link and a file chooser that look like the other buttons. */
+.file,
+a.button {
+  display: inline-block;
+  margin: 0;
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+/* Hidden but still reachable with the keyboard. */
+.file input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.file:focus-within {
+  outline: 2px solid var(--accent);
+}
+
+/* ---- the screens fill the rest of the page ---- */
+
+main {
+  flex: 1;
+  min-height: 0;
+}
+
+main > section {
+  height: 100%;
+}
+
+/* The floor plan: tools on top, the object list, the drawing, the properties. */
+.workspace {
+  display: grid;
+  grid-template-columns: 14rem minmax(0, 1fr) 19rem;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 0.5rem;
+  height: 100%;
+}
+
+.workspace .toolbar {
+  grid-column: 1 / -1;
+}
+
+.workspace .message {
+  margin-left: auto;
+}
+
+.outliner,
+.properties {
+  overflow-y: auto;
+  padding-right: 0.25rem;
+}
+
+@media (max-width: 55rem) {
+  .workspace {
+    grid-template-columns: minmax(0, 1fr) 15rem;
+    grid-template-rows: auto minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .outliner {
+    grid-column: 1;
+    grid-row: 3;
+  }
+
+  .canvas-area {
+    grid-column: 1 / -1;
+  }
+
+  .properties {
+    grid-column: 2;
+    grid-row: 3;
+  }
+}
+
+.canvas-area {
+  min-height: 0;
+}
+
+/* The results screen: the form and the results scroll separately. */
 .columns {
   display: grid;
-  grid-template-columns: minmax(16rem, 20rem) 1fr;
+  grid-template-columns: minmax(16rem, 20rem) minmax(0, 1fr);
   gap: 1.5rem;
-  align-items: start;
+  height: 100%;
+}
+
+.columns > * {
+  min-height: 0;
+  overflow-y: auto;
 }
 
 @media (max-width: 45rem) {
   .columns {
     grid-template-columns: 1fr;
+    height: auto;
   }
 }
 
+/* ---- forms ---- */
+
 fieldset {
-  margin-bottom: 0.75rem;
+  margin: 0 0 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+legend {
+  padding: 0 0.25rem;
 }
 
 label {
@@ -45,6 +222,15 @@ label > span:first-child {
   flex: 1;
 }
 
+input,
+select {
+  font: inherit;
+}
+
+input[type="text"] {
+  width: 6.5rem;
+}
+
 .unit {
   width: 1.75rem;
 }
@@ -57,53 +243,414 @@ label > span:first-child {
   width: auto;
 }
 
-input {
-  width: 7rem;
-  font: inherit;
+select {
+  width: 7.5rem;
 }
+
+small {
+  display: block;
+  margin-bottom: 0.25rem;
+  opacity: 0.85;
+}
+
+.hint {
+  opacity: 0.7;
+}
+
+.subtitle {
+  margin: 0.5rem 0 0.25rem;
+  font-weight: 600;
+}
+
+/* A table of coordinates: a name and two numbers. */
+.coordinates {
+  display: grid;
+  grid-template-columns: 5rem 1fr 1fr;
+  gap: 0.25rem;
+  margin-bottom: 0.25rem;
+  align-items: center;
+}
+
+.coordinates input[type="text"] {
+  width: 100%;
+}
+
+.coordinates.head {
+  font-size: 0.75rem;
+  opacity: 0.7;
+}
+
+/* A button that looks like a link. */
+button.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* ---- the object list ---- */
+
+.row {
+  display: block;
+  width: 100%;
+  margin-bottom: 1px;
+  padding: 0.125rem 0.5rem;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.row:hover {
+  border-color: var(--line);
+}
+
+.row[aria-pressed="true"] {
+  background: var(--accent);
+  color: white;
+}
+
+.children {
+  margin-left: 0.75rem;
+}
+
+.outliner-title {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-bottom: 0.5rem;
+}
+
+.outliner-title h2 {
+  flex: 1;
+  margin: 0;
+}
+
+.outliner-title button {
+  padding: 0 0.375rem;
+  font-size: 0.75rem;
+}
+
+/* The title of a group of objects; clicking it folds the group. */
+.group-title {
+  display: block;
+  width: 100%;
+  margin: 0.5rem 0 0.125rem;
+  padding: 0.125rem 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-align: left;
+  text-transform: uppercase;
+  opacity: 0.75;
+  cursor: pointer;
+}
+
+.group-title .arrow {
+  display: inline-block;
+  width: 1rem;
+}
+
+/* ---- the drawing ---- */
+
+.canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 1px solid var(--line);
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+
+.canvas.selecting {
+  cursor: default;
+}
+
+.canvas *,
+.preview * {
+  vector-effect: non-scaling-stroke;
+}
+
+.canvas .grid {
+  fill: none;
+  stroke: rgb(128 128 128 / 30%);
+}
+
+/* Lines inside the grid pattern are measured in millimetres. */
+.canvas pattern .grid {
+  vector-effect: none;
+  stroke-width: 12;
+}
+
+.canvas .region {
+  fill: rgb(217 185 140 / 30%);
+  stroke: none;
+}
+
+.canvas .region.selected {
+  fill: rgb(43 95 158 / 25%);
+}
+
+.canvas .outline,
+.preview .wall {
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 3px;
+}
+
+.canvas .outline.selected {
+  stroke: var(--accent);
+}
+
+/* Inner walls are as thick as they are in reality, so their width is in
+   millimetres, not pixels. */
+.canvas .inner-wall,
+.canvas .hole,
+.preview .inner-wall,
+.preview .hole {
+  vector-effect: none;
+  stroke-linecap: butt;
+}
+
+.canvas .inner-wall,
+.preview .inner-wall {
+  stroke: #5b5b5b;
+}
+
+.canvas .inner-wall.selected {
+  stroke: var(--accent);
+}
+
+.canvas .hole,
+.preview .hole {
+  stroke: Canvas;
+}
+
+.canvas .door,
+.preview .door {
+  stroke: #e07b00;
+  stroke-width: 6px;
+}
+
+.canvas .window,
+.preview .window {
+  stroke: #1e88e5;
+  stroke-width: 6px;
+}
+
+.canvas .door.selected,
+.canvas .window.selected {
+  stroke-width: 10px;
+}
+
+/* The quarter circle showing how a door or window opens. */
+.canvas path.swing,
+.preview path.swing {
+  fill: none;
+  stroke-width: 1.5px;
+}
+
+.canvas .handle {
+  fill: var(--accent);
+}
+
+.canvas .hover {
+  stroke: var(--accent);
+  stroke-width: 7px;
+  stroke-opacity: 0.45;
+}
+
+.canvas .pick {
+  stroke: var(--accent);
+  stroke-width: 6px;
+  stroke-opacity: 0.8;
+}
+
+.canvas .hover-corner,
+.canvas .pick-corner {
+  fill: var(--accent);
+  fill-opacity: 0.45;
+}
+
+.canvas .draft {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2px;
+  stroke-dasharray: 6 4;
+}
+
+.canvas .corner {
+  fill: var(--accent);
+}
+
+.canvas .preview-ok,
+.canvas .preview-bad {
+  stroke-width: 8px;
+  stroke-opacity: 0.7;
+}
+
+.canvas .preview-ok {
+  stroke: #2e9e44;
+}
+
+.canvas .preview-bad {
+  stroke: #d32f2f;
+}
+
+.canvas .preview-ok-dot {
+  fill: #2e9e44;
+  fill-opacity: 0.7;
+}
+
+/* An outline in the background colour keeps text readable over lines. */
+.canvas .label {
+  fill: currentcolor;
+  stroke: Canvas;
+  paint-order: stroke;
+  text-anchor: middle;
+  dominant-baseline: middle;
+  vector-effect: none;
+  pointer-events: none;
+}
+
+.canvas .label.closest {
+  fill: #2e9e44;
+  font-weight: 700;
+}
+
+/* ---- results ---- */
 
 .totals {
   display: flex;
   flex-wrap: wrap;
-  gap: 2rem;
+  gap: 1.25rem;
   margin: 0;
 }
 
 .totals dd {
   margin: 0;
-  font-size: 2rem;
+  font-size: 1.5rem;
   font-weight: 600;
 }
 
-.error {
-  color: light-dark(#a40000, #ff8a80);
+/* The picture fills the stage; the numbers float over it. */
+.columns > .stage {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--line);
+}
+
+.stage .preview {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+/* Only the cards and buttons catch the mouse; the rest belongs to the picture. */
+.overlay {
+  position: absolute;
+  inset: 0.5rem;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  grid-template-rows: auto 1fr auto;
+  pointer-events: none;
+}
+
+.card,
+.controls {
+  pointer-events: auto;
+}
+
+.card {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: color-mix(in srgb, Canvas 90%, transparent);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 15%);
+}
+
+.card p {
+  margin: 0.25rem 0 0;
+}
+
+.totals-card {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.controls {
+  grid-column: 3;
+  grid-row: 1;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.375rem;
+}
+
+.regions-card {
+  grid-column: 1;
+  grid-row: 3;
+  max-width: 24rem;
+  max-height: 40vh;
+  overflow-y: auto;
+}
+
+.message-card {
+  position: absolute;
+  top: 1rem;
+  left: 1rem;
+  right: 1rem;
+  margin: 0;
+}
+
+.preview .offcut {
+  fill: rgb(220 40 40 / 18%);
+  stroke: rgb(220 40 40 / 55%);
+}
+
+.preview .piece {
+  fill: #d9b98c;
+  stroke: #6b4f2a;
+}
+
+table {
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 0.1rem 1rem 0.1rem 0;
+  text-align: left;
 }
 
 /* The warning sign sits at the end of the totals; its list floats above the
    page, so nothing moves when it opens. */
-.summary {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-}
-
 .warnings {
   position: relative;
-  margin-left: auto;
 }
 
 .warnings button {
-  padding: 0.25rem 0.75rem;
+  padding: 0.0625rem 0.75rem;
   border: 1px solid #c77700;
   border-radius: 1rem;
-  background: rgb(255 170 0 / 18%);
+  background: color-mix(in srgb, #ffaa00 25%, Canvas);
   color: inherit;
-  font-size: 1.25rem;
   cursor: pointer;
 }
 
-/* The list is a card in the warning colour: tinted, with a thick border and a
-   small arrow pointing at the sign. */
+/* The list is a card in the warning colour: tinted, with a thick border. */
 .warnings .popup {
   --warning: #c77700;
   display: none;
@@ -149,242 +696,4 @@ input {
 .warnings:hover .popup,
 .warnings.open .popup {
   display: block;
-}
-
-/* The drawing. Line widths stay the same however much it is scaled. */
-.preview {
-  width: 100%;
-  max-height: 75vh;
-}
-
-.preview * {
-  vector-effect: non-scaling-stroke;
-}
-
-.preview .offcut {
-  fill: rgb(220 40 40 / 18%);
-  stroke: rgb(220 40 40 / 55%);
-}
-
-.preview .piece {
-  fill: #d9b98c;
-  stroke: #6b4f2a;
-}
-
-.preview .wall {
-  fill: none;
-  stroke: currentcolor;
-  stroke-width: 3px;
-}
-
-.toolbar,
-.buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-
-.toolbar .gap {
-  width: 1rem;
-}
-
-button {
-  font: inherit;
-}
-
-button[aria-pressed="true"] {
-  background: #2b5f9e;
-  color: white;
-}
-
-/* Keeps its height when empty, so the drawing does not jump. */
-p.error {
-  min-height: 1.5em;
-  margin: 0.5rem 0;
-}
-
-small {
-  display: block;
-  margin-bottom: 0.25rem;
-}
-
-input.name {
-  width: 10rem;
-}
-
-.opening {
-  border-top: 1px solid gray;
-  margin: 0.5rem 0;
-  padding-top: 0.25rem;
-}
-
-/* The floor plan. The shape must match ASPECT in plan_editor/view.rs. */
-.canvas {
-  width: 100%;
-  aspect-ratio: 10 / 7;
-  border: 1px solid gray;
-  cursor: crosshair;
-  touch-action: none;
-  user-select: none;
-}
-
-.canvas * {
-  vector-effect: non-scaling-stroke;
-}
-
-.canvas .grid {
-  fill: none;
-  stroke: rgb(128 128 128 / 30%);
-}
-
-/* Lines inside the grid pattern are measured in millimetres. */
-.canvas pattern .grid {
-  vector-effect: none;
-  stroke-width: 12;
-}
-
-.canvas .room {
-  fill: rgb(217 185 140 / 30%);
-  stroke: currentcolor;
-  stroke-width: 3px;
-}
-
-.canvas .door {
-  stroke: #e07b00;
-  stroke-width: 8px;
-}
-
-.canvas .window {
-  stroke: #1e88e5;
-  stroke-width: 8px;
-}
-
-.canvas .draft {
-  fill: none;
-  stroke: #2b5f9e;
-  stroke-width: 2px;
-  stroke-dasharray: 6 4;
-}
-
-.canvas .corner {
-  fill: #2b5f9e;
-}
-
-/* An outline in the background colour keeps text readable over lines. */
-.canvas .label {
-  fill: currentcolor;
-  stroke: Canvas;
-  paint-order: stroke;
-  text-anchor: middle;
-  dominant-baseline: middle;
-  vector-effect: none;
-  pointer-events: none;
-}
-
-.canvas.moving {
-  cursor: grab;
-}
-
-.canvas .handle {
-  fill: #2b5f9e;
-}
-
-.canvas .active {
-  stroke: #2b5f9e;
-  stroke-width: 7px;
-  stroke-opacity: 0.6;
-}
-
-.canvas .active-corner {
-  fill: #2b5f9e;
-  fill-opacity: 0.5;
-}
-
-.canvas .preview-ok,
-.canvas .preview-bad {
-  stroke-width: 8px;
-  stroke-opacity: 0.7;
-}
-
-.canvas .preview-ok {
-  stroke: #2e9e44;
-}
-
-.canvas .preview-bad {
-  stroke: #d32f2f;
-}
-
-.canvas .label.closest {
-  fill: #2e9e44;
-  font-weight: 700;
-}
-
-.preview .door {
-  stroke: #e07b00;
-  stroke-width: 6px;
-}
-
-.preview .window {
-  stroke: #1e88e5;
-  stroke-width: 6px;
-}
-
-.toolbar .spacer {
-  flex: 1;
-}
-
-/* A link and a file chooser that look like the other buttons. */
-.file,
-a.button {
-  display: inline-block;
-  margin: 0;
-  padding: 1px 6px;
-  border: 1px solid gray;
-  border-radius: 3px;
-  color: inherit;
-  text-decoration: none;
-  cursor: pointer;
-}
-
-/* Hidden but still reachable with the keyboard. */
-.file input {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  opacity: 0;
-}
-
-.file:focus-within {
-  outline: 2px solid #2b5f9e;
-}
-
-select {
-  width: 7.5rem;
-  margin-right: 2.25rem;
-  font: inherit;
-}
-
-table {
-  border-collapse: collapse;
-}
-
-th,
-td {
-  padding: 0.1rem 1rem 0.1rem 0;
-  text-align: left;
-}
-
-/* The quarter circle showing how a door or window opens. It follows the more
-   general door, window and preview rules, so it stays thin. */
-.canvas path.swing,
-.preview path.swing {
-  fill: none;
-  stroke-width: 1.5px;
-}
-
-/* Panels of a kept room: shown, but not part of what is bought. */
-.preview .piece.kept {
-  fill: #b9b2a6;
-  stroke: #7c7468;
-  opacity: 0.75;
 }

@@ -3,7 +3,7 @@
 use std::fmt;
 
 use geo::algorithm::buffer::{BufferStyle, LineJoin};
-use geo::{Area, Buffer, LineString, MultiPolygon, Polygon};
+use geo::{Area, Buffer, Coord, LineString, MapCoords, MultiPolygon, Polygon};
 
 use crate::geometry::{Point, Rect, rotate};
 
@@ -42,12 +42,26 @@ impl fmt::Display for FloorError {
 }
 
 impl Floor {
-    /// Creates the floor of a room with the given corners.
+    /// Creates the floor inside a polygon given by its corners.
     ///
     /// `direction_deg` is the direction of the rows on the plan: 0 is left to
     /// right, 90 is top to bottom.
     pub fn new(
         corners: &[Point],
+        wall_gap_mm: f64,
+        direction_deg: f64,
+    ) -> Result<Self, FloorError> {
+        let ring: Vec<(f64, f64)> = corners.iter().map(|c| (c.x, c.y)).collect();
+        Self::from_polygon(
+            &Polygon::new(LineString::from(ring), Vec::new()),
+            wall_gap_mm,
+            direction_deg,
+        )
+    }
+
+    /// Creates the floor inside any polygon, for example a region of the plan.
+    pub fn from_polygon(
+        polygon: &Polygon<f64>,
         wall_gap_mm: f64,
         direction_deg: f64,
     ) -> Result<Self, FloorError> {
@@ -57,14 +71,14 @@ impl Floor {
         if !direction_deg.is_finite() {
             return Err(FloorError::InvalidDirection);
         }
-        let outline: Vec<(f64, f64)> = corners
-            .iter()
-            .map(|&corner| {
-                let turned = rotate(corner, -direction_deg);
-                (turned.x, turned.y)
-            })
-            .collect();
-        let room = Polygon::new(LineString::from(outline), Vec::new());
+        // Turn the room so that the rows run left to right.
+        let room = polygon.map_coords(|c| {
+            let turned = rotate(Point::new(c.x, c.y), -direction_deg);
+            Coord {
+                x: turned.x,
+                y: turned.y,
+            }
+        });
 
         // A "buffer" with a negative distance moves every wall inwards.
         let area = if wall_gap_mm > 0.0 {

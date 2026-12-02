@@ -4,7 +4,8 @@
 //! draws it. That way every behaviour can be tested with `cargo test`.
 
 use floor_core::{
-    MIN_WALL_MM, Opening, OpeningKind, Plan, PlanError, PlanRoom, Point, distance_to_segment,
+    DEFAULT_THICKNESS_MM, InnerWall, MIN_WALL_MM, Opening, OpeningKind, Plan, PlanError, Point,
+    WallRef, distance_to_segment, regions,
 };
 
 use super::snap::{polar, snap};
@@ -12,36 +13,81 @@ use super::snap::{polar, snap};
 /// What a click on the plan does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tool {
-    /// Draw the walls of a new room.
-    Draw,
-    /// Drag corners, walls, doors and windows.
-    Move,
+    /// Select objects and drag them.
+    Select,
+    /// Draw the outline of the plan.
+    Outline,
+    /// Draw an inner wall.
+    Wall,
+    /// Add a corner on a wall of the outline.
+    AddPoint,
     /// Put a door or window into a wall.
     Opening(OpeningKind),
 }
 
-/// Typed settings of the door and window tools.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct OpeningInput {
-    /// Width of the new door or window.
-    pub width: f64,
-    /// Fixed distance to the closest corner. `None` follows the mouse.
-    pub from_corner: Option<f64>,
+/// Something that can be selected, listed in the object list and edited in the
+/// properties.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Item {
+    /// The whole outline.
+    Outline,
+    /// One corner of the outline.
+    Corner(usize),
+    /// A wall of the outline, or an inner wall.
+    Wall(WallRef),
+    /// A door or window.
+    Opening(usize),
+    /// A region enclosed by walls.
+    Region(usize),
 }
 
-/// Where a new door or window would go.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Placement {
-    pub room: usize,
-    pub opening: Opening,
+/// The two ends of an inner wall.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum End {
+    Start,
+    End,
 }
 
-/// Something that can be dragged.
+/// Something that the select tool picks up with the mouse.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Handle {
-    Corner { room: usize, corner: usize },
-    Opening { room: usize, index: usize },
-    Wall { room: usize, wall: usize },
+    Corner(usize),
+    InnerEnd(usize, End),
+    Opening(usize),
+    Wall(WallRef),
+}
+
+impl Handle {
+    /// What is selected while this is dragged.
+    fn item(self) -> Item {
+        match self {
+            Self::Corner(corner) => Item::Corner(corner),
+            Self::InnerEnd(wall, _) => Item::Wall(WallRef::Inner(wall)),
+            Self::Opening(opening) => Item::Opening(opening),
+            Self::Wall(wall) => Item::Wall(wall),
+        }
+    }
+}
+
+/// Typed settings of the drawing tools.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ToolInput {
+    /// Width of a new door or window.
+    pub opening_width: f64,
+    /// Fixed distance to the closest corner. `None` follows the mouse.
+    pub from_corner: Option<f64>,
+    /// Thickness of a new inner wall.
+    pub thickness: f64,
+}
+
+impl Default for ToolInput {
+    fn default() -> Self {
+        Self {
+            opening_width: 900.0,
+            from_corner: None,
+            thickness: DEFAULT_THICKNESS_MM,
+        }
+    }
 }
 
 /// A drag in progress.
@@ -58,9 +104,14 @@ struct Drag {
 /// Where an opening of `width` goes when the mouse is `along` millimetres from
 /// the start of a wall. Returns the distance from the start of the wall.
 ///
-/// The distance to the **closer** corner is the one that is rounded to 10 mm,
-/// or set to `from_corner`.
-fn offset_on_wall(wall_length: f64, along: f64, width: f64, from_corner: Option<f64>) -> f64 {
+/// The distance to the **closer** end is the one that is rounded to 10 mm, or set
+/// to `from_corner`.
+pub(super) fn offset_on_wall(
+    wall_length: f64,
+    along: f64,
+    width: f64,
+    from_corner: Option<f64>,
+) -> f64 {
     let free = (wall_length - width).max(0.0);
     let near_start = along <= wall_length / 2.0;
     let wanted = along - width / 2.0;
@@ -79,9 +130,11 @@ fn offset_on_wall(wall_length: f64, along: f64, width: f64, from_corner: Option<
 #[derive(Debug, Clone)]
 pub struct EditorState {
     pub plan: Plan,
-    /// Corners of the room that is being drawn.
+    /// Points of the outline being drawn, or the start of an inner wall.
     pub draft: Vec<Point>,
     pub tool: Tool,
+    /// What is shown in the properties.
+    pub selection: Option<Item>,
     /// Explains why the last action was refused.
     pub message: Option<String>,
     /// Earlier plans, newest last.
@@ -96,7 +149,8 @@ impl Default for EditorState {
         Self {
             plan: Plan::default(),
             draft: Vec::new(),
-            tool: Tool::Draw,
+            tool: Tool::Select,
+            selection: None,
             message: None,
             past: Vec::new(),
             future: Vec::new(),
@@ -106,10 +160,17 @@ impl Default for EditorState {
 }
 
 impl EditorState {
-    /// An editor showing a loaded plan, with nothing to undo.
+    /// An editor showing a loaded plan, with nothing to undo. A plan without an
+    /// outline starts with the outline tool.
     pub fn with_plan(plan: Plan) -> Self {
+        let tool = if plan.outline().is_empty() {
+            Tool::Outline
+        } else {
+            Tool::Select
+        };
         Self {
             plan,
+            tool,
             ..Self::default()
         }
     }
@@ -118,18 +179,22 @@ impl EditorState {
     pub fn replace_plan(&mut self, plan: Plan) {
         self.drag = None;
         self.draft.clear();
+        self.selection = None;
         self.edit(|current| {
             *current = plan;
             Ok(())
         });
     }
 
-    /// Corners of all finished rooms.
-    pub fn corners(&self) -> Vec<Point> {
+    /// Everything that attracts the mouse: corners of the outline and ends of
+    /// inner walls.
+    pub fn snap_points(&self) -> Vec<Point> {
+        let walls = self.plan.inner_walls();
         self.plan
-            .rooms()
+            .outline()
             .iter()
-            .flat_map(|room| room.corners().iter().copied())
+            .copied()
+            .chain(walls.iter().flat_map(|wall| [wall.start, wall.end]))
             .collect()
     }
 
@@ -145,6 +210,7 @@ impl EditorState {
                     self.future.clear();
                 }
                 self.message = None;
+                self.keep_selection_valid();
                 true
             }
             Err(error) => {
@@ -154,25 +220,139 @@ impl EditorState {
         }
     }
 
-    /// A click on the plan at `raw`. `input` is used by the door and window
-    /// tools. Dragging with the move tool starts with [`Self::begin_drag`].
-    pub fn click(&mut self, raw: Point, tolerance: f64, free: bool, input: OpeningInput) {
+    /// Forgets a selection that no longer exists.
+    fn keep_selection_valid(&mut self) {
+        let plan = &self.plan;
+        let exists = match self.selection {
+            None => true,
+            Some(Item::Outline) => !plan.outline().is_empty(),
+            Some(Item::Corner(corner)) => corner < plan.outline().len(),
+            Some(Item::Wall(wall)) => plan.wall(wall).is_some(),
+            Some(Item::Opening(opening)) => opening < plan.openings().len(),
+            Some(Item::Region(region)) => region < regions(plan).len(),
+        };
+        if !exists {
+            self.selection = None;
+        }
+    }
+
+    /// Chooses a tool. The outline tool is only available while there is no
+    /// outline.
+    pub fn set_tool(&mut self, tool: Tool) {
+        self.message = None;
+        if tool == Tool::Outline && !self.plan.outline().is_empty() {
+            self.message = Some(String::from(
+                "There is an outline already. Add or remove corners to change its shape.",
+            ));
+            return;
+        }
+        if matches!(tool, Tool::Wall | Tool::AddPoint | Tool::Opening(_))
+            && self.plan.outline().is_empty()
+        {
+            self.message = Some(PlanError::NoOutline.to_string());
+            return;
+        }
+        self.tool = tool;
+        self.draft.clear();
+    }
+
+    /// Selects something from the object list.
+    pub fn select(&mut self, item: Option<Item>) {
+        self.selection = item;
+        self.keep_selection_valid();
+    }
+
+    // ----- clicking -----
+
+    /// A click on the plan at `raw` with a drawing tool. The select tool starts
+    /// with [`Self::begin_drag`] instead.
+    pub fn click(&mut self, raw: Point, tolerance: f64, free: bool, input: ToolInput) {
         match self.tool {
-            Tool::Draw => {
-                let point = snap(raw, &self.draft, &self.corners(), tolerance, free);
+            Tool::Select => {}
+            Tool::Outline => {
+                let point = snap(raw, &self.draft, &[], tolerance, free);
                 if self.draft.len() >= 3 && point == self.draft[0] {
-                    self.close_room();
+                    self.close_outline();
                 } else {
                     self.add_corner(point);
                 }
             }
+            Tool::Wall => self.click_wall(raw, tolerance, free, input),
+            Tool::AddPoint => self.click_add_point(raw, tolerance),
             Tool::Opening(kind) => self.place_opening(kind, raw, tolerance, input),
-            Tool::Move => {}
         }
     }
 
-    /// Adds a wall by typing its length and direction. Without a starting
-    /// point, drawing begins at (0, 0).
+    /// Where the wall tool puts a point: on an existing corner or wall end, else
+    /// on a wall, else on the grid at a friendly angle.
+    pub fn wall_point(&self, raw: Point, tolerance: f64, free: bool) -> Point {
+        if free {
+            return Point::new(raw.x.round(), raw.y.round());
+        }
+        let nearest_end = self
+            .snap_points()
+            .into_iter()
+            .filter(|p| p.distance(raw) <= tolerance)
+            .min_by(|a, b| a.distance(raw).total_cmp(&b.distance(raw)));
+        if let Some(end) = nearest_end {
+            return end;
+        }
+        if let Some(hit) = self.plan.nearest_wall(raw, tolerance)
+            && let Some(wall) = self.plan.wall(hit.host)
+        {
+            return wall.point_at(hit.along_mm).tidy();
+        }
+        snap(raw, &self.draft, &[], tolerance, false)
+    }
+
+    fn click_wall(&mut self, raw: Point, tolerance: f64, free: bool, input: ToolInput) {
+        let point = self.wall_point(raw, tolerance, free);
+        let Some(&start) = self.draft.first() else {
+            self.draft.push(point);
+            self.message = None;
+            return;
+        };
+        let wall = InnerWall {
+            start,
+            end: point,
+            thickness_mm: input.thickness,
+        };
+        let mut created = None;
+        if self.edit(|plan| {
+            created = Some(plan.add_inner_wall(wall)?);
+            Ok(())
+        }) {
+            self.draft.clear();
+            self.selection = created.map(|index| Item::Wall(WallRef::Inner(index)));
+        }
+    }
+
+    fn click_add_point(&mut self, raw: Point, tolerance: f64) {
+        let hit = self
+            .plan
+            .nearest_wall(raw, tolerance * 2.0)
+            .and_then(|hit| match hit.host {
+                WallRef::Outline(wall) => Some((wall, hit.along_mm)),
+                WallRef::Inner(_) => None,
+            });
+        let Some((wall, along)) = hit else {
+            self.message = Some(String::from("Click on a wall of the outline."));
+            return;
+        };
+        let along = (along / 10.0).round() * 10.0;
+        let mut added = None;
+        if self.edit(|plan| {
+            added = Some(plan.insert_corner(wall, along)?);
+            Ok(())
+        }) {
+            self.selection = added.map(Item::Corner);
+        }
+    }
+
+    // ----- drawing the outline with typed values -----
+
+    /// Adds a wall of the outline by typing its length and direction. Without a
+    /// starting point, drawing begins at (0, 0).
     pub fn add_wall(&mut self, length: f64, degrees: f64) {
         if !length.is_finite() || length < MIN_WALL_MM || !degrees.is_finite() {
             self.message = Some(PlanError::WallTooShort.to_string());
@@ -183,9 +363,9 @@ impl EditorState {
         }
         let last = self.draft[self.draft.len() - 1];
         let next = polar(last, length, degrees);
-        // A wall that returns to the start (within 1 mm) closes the room.
+        // A wall that returns to the start (within 1 mm) closes the outline.
         if self.draft.len() >= 3 && next.distance(self.draft[0]) <= 1.0 {
-            self.close_room();
+            self.close_outline();
         } else {
             self.add_corner(next);
         }
@@ -203,32 +383,18 @@ impl EditorState {
         }
     }
 
-    /// Joins the last corner to the first and adds the room. If the shape is not
-    /// valid, the drawing is kept so it can be corrected.
-    pub fn close_room(&mut self) {
-        match PlanRoom::new(self.free_room_name(), self.draft.clone()) {
-            Ok(room) => {
-                self.edit(|plan| {
-                    plan.add_room(room);
-                    Ok(())
-                });
-                self.draft.clear();
-            }
-            Err(error) => self.message = Some(error.to_string()),
+    /// Joins the last corner to the first and creates the outline. If the shape
+    /// is not valid, the drawing is kept so it can be corrected.
+    pub fn close_outline(&mut self) {
+        let corners = self.draft.clone();
+        if self.edit(|plan| plan.create_outline(corners)) {
+            self.draft.clear();
+            self.tool = Tool::Select;
+            self.selection = Some(Item::Outline);
         }
     }
 
-    /// The first name "Room N" that is not used yet.
-    fn free_room_name(&self) -> String {
-        let mut number = self.plan.rooms().len() + 1;
-        loop {
-            let name = format!("Room {number}");
-            if self.plan.rooms().iter().all(|room| room.name() != name) {
-                return name;
-            }
-            number += 1;
-        }
-    }
+    // ----- doors and windows -----
 
     /// Where a door or window would be put if the mouse were clicked at `raw`.
     /// `None` if no wall is close enough.
@@ -237,79 +403,81 @@ impl EditorState {
         kind: OpeningKind,
         raw: Point,
         tolerance: f64,
-        input: OpeningInput,
-    ) -> Option<Placement> {
+        input: ToolInput,
+    ) -> Option<Opening> {
         let hit = self.plan.nearest_wall(raw, tolerance * 2.0)?;
-        let wall = self.plan.rooms()[hit.room].wall(hit.wall)?;
-        Some(Placement {
-            room: hit.room,
-            opening: Opening {
-                kind,
-                wall: hit.wall,
-                offset_mm: offset_on_wall(
-                    wall.length(),
-                    hit.along_mm,
-                    input.width,
-                    input.from_corner,
-                ),
-                width_mm: input.width,
-                flip_hinge: false,
-                opens_out: false,
-            },
+        let wall = self.plan.wall(hit.host)?;
+        Some(Opening {
+            kind,
+            host: hit.host,
+            offset_mm: offset_on_wall(
+                wall.length(),
+                hit.along_mm,
+                input.opening_width,
+                input.from_corner,
+            ),
+            width_mm: input.opening_width,
+            flip_hinge: false,
+            opens_out: false,
+            floor_side_a: false,
+            floor_side_b: false,
         })
     }
 
-    fn place_opening(
-        &mut self,
-        kind: OpeningKind,
-        raw: Point,
-        tolerance: f64,
-        input: OpeningInput,
-    ) {
-        match self.placement(kind, raw, tolerance, input) {
-            Some(Placement { room, opening }) => {
-                self.edit(|plan| plan.add_opening(room, opening));
-            }
-            None => self.message = Some(String::from("Click on a wall.")),
+    fn place_opening(&mut self, kind: OpeningKind, raw: Point, tolerance: f64, input: ToolInput) {
+        let Some(opening) = self.placement(kind, raw, tolerance, input) else {
+            self.message = Some(String::from("Click on a wall."));
+            return;
+        };
+        let mut added = None;
+        if self.edit(|plan| {
+            added = Some(plan.add_opening(opening)?);
+            Ok(())
+        }) {
+            self.selection = added.map(Item::Opening);
         }
     }
 
-    /// What the move tool would pick up at `point`. Corners come first, then
-    /// doors and windows, then walls.
-    pub fn handle_at(&self, point: Point, tolerance: f64) -> Option<Handle> {
-        let rooms = || self.plan.rooms().iter().enumerate();
+    // ----- selecting and dragging -----
 
-        let corner = rooms()
-            .flat_map(|(room, r)| {
-                r.corners()
-                    .iter()
-                    .enumerate()
-                    .map(move |(corner, &at)| (at.distance(point), room, corner))
-            })
-            .filter(|(distance, ..)| *distance <= tolerance)
-            .min_by(|a, b| a.0.total_cmp(&b.0));
-        if let Some((_, room, corner)) = corner {
-            return Some(Handle::Corner { room, corner });
+    /// What the select tool would pick up at `point`. Corners come first, then
+    /// ends of inner walls, then doors and windows, then walls.
+    pub fn handle_at(&self, point: Point, tolerance: f64) -> Option<Handle> {
+        let near = |p: Point| p.distance(point) <= tolerance;
+
+        let corner = self
+            .plan
+            .outline()
+            .iter()
+            .enumerate()
+            .filter(|&(_, &p)| near(p))
+            .min_by(|a, b| a.1.distance(point).total_cmp(&b.1.distance(point)));
+        if let Some((index, _)) = corner {
+            return Some(Handle::Corner(index));
         }
 
-        for (room, r) in rooms() {
-            for (index, opening) in r.openings().iter().enumerate() {
-                let Some(wall) = r.wall(opening.wall) else {
-                    continue;
-                };
-                let from = wall.point_at(opening.offset_mm);
-                let to = wall.point_at(opening.offset_mm + opening.width_mm);
-                if distance_to_segment(point, from, to) <= tolerance {
-                    return Some(Handle::Opening { room, index });
-                }
+        for (index, wall) in self.plan.inner_walls().iter().enumerate() {
+            if near(wall.start) {
+                return Some(Handle::InnerEnd(index, End::Start));
+            }
+            if near(wall.end) {
+                return Some(Handle::InnerEnd(index, End::End));
+            }
+        }
+
+        for (index, opening) in self.plan.openings().iter().enumerate() {
+            let Some(wall) = self.plan.wall(opening.host) else {
+                continue;
+            };
+            let from = wall.point_at(opening.offset_mm);
+            let to = wall.point_at(opening.offset_mm + opening.width_mm);
+            if distance_to_segment(point, from, to) <= tolerance {
+                return Some(Handle::Opening(index));
             }
         }
 
         let hit = self.plan.nearest_wall(point, tolerance)?;
-        Some(Handle::Wall {
-            room: hit.room,
-            wall: hit.wall,
-        })
+        Some(Handle::Wall(hit.host))
     }
 
     /// The thing being dragged right now.
@@ -317,7 +485,8 @@ impl EditorState {
         self.drag.as_ref().map(|drag| drag.handle)
     }
 
-    /// Picks up whatever is at `point`.
+    /// Picks up and selects whatever is at `point`. On empty space, selects the
+    /// region there, or nothing.
     pub fn begin_drag(&mut self, point: Point, tolerance: f64) {
         self.message = None;
         self.drag = self.handle_at(point, tolerance).map(|handle| Drag {
@@ -325,6 +494,13 @@ impl EditorState {
             grabbed_at: point,
             before: self.plan.clone(),
         });
+        self.selection = match &self.drag {
+            Some(drag) => Some(drag.handle.item()),
+            None => regions(&self.plan)
+                .iter()
+                .position(|region| region.contains(point))
+                .map(Item::Region),
+        };
     }
 
     /// Follows the mouse. A move that is not possible shows a message and keeps
@@ -335,26 +511,31 @@ impl EditorState {
         };
         let mut plan = drag.before.clone();
         let result = match drag.handle {
-            Handle::Corner { room, corner } => {
+            Handle::Corner(corner) => {
                 // Every other corner can attract the dragged one.
-                let others: Vec<Point> = drag
-                    .before
-                    .rooms()
+                let mut others = self.snap_points_of(&drag.before);
+                if let Some(at) = others
                     .iter()
-                    .enumerate()
-                    .flat_map(|(r, other)| {
-                        other
-                            .corners()
-                            .iter()
-                            .enumerate()
-                            .filter(move |&(c, _)| (r, c) != (room, corner))
-                            .map(|(_, &p)| p)
-                    })
-                    .collect();
-                plan.move_corner(room, corner, snap(point, &[], &others, tolerance, free))
+                    .position(|&p| p == drag.before.outline()[corner])
+                {
+                    others.remove(at);
+                }
+                plan.move_corner(corner, snap(point, &[], &others, tolerance, free))
             }
-            Handle::Wall { room, wall } => {
-                let Some(line) = drag.before.rooms()[room].wall(wall) else {
+            Handle::InnerEnd(index, end) => {
+                let wall = drag.before.inner_walls()[index];
+                let moved = self.wall_point_in(&drag.before, point, tolerance, free);
+                let changed = match end {
+                    End::Start => InnerWall {
+                        start: moved,
+                        ..wall
+                    },
+                    End::End => InnerWall { end: moved, ..wall },
+                };
+                plan.set_inner_wall(index, changed)
+            }
+            Handle::Wall(WallRef::Outline(wall)) => {
+                let Some(line) = drag.before.wall(WallRef::Outline(wall)) else {
                     return;
                 };
                 // Only the part of the mouse movement across the wall counts.
@@ -362,23 +543,41 @@ impl EditorState {
                 let across = (point.x - drag.grabbed_at.x) * normal.x
                     + (point.y - drag.grabbed_at.y) * normal.y;
                 let step = if free { 1.0 } else { 10.0 };
-                plan.move_wall(room, wall, (across / step).round() * step)
+                plan.move_outline_wall(wall, (across / step).round() * step)
             }
-            Handle::Opening { room, index } => {
-                let old = drag.before.rooms()[room].openings()[index];
+            Handle::Wall(WallRef::Inner(index)) => {
+                let wall = drag.before.inner_walls()[index];
+                let step = if free { 1.0 } else { 10.0 };
+                let snapped = |value: f64| (value / step).round() * step;
+                let (dx, dy) = (
+                    snapped(point.x - drag.grabbed_at.x),
+                    snapped(point.y - drag.grabbed_at.y),
+                );
+                let shift = |p: Point| Point::new(p.x + dx, p.y + dy);
+                plan.set_inner_wall(
+                    index,
+                    InnerWall {
+                        start: shift(wall.start),
+                        end: shift(wall.end),
+                        ..wall
+                    },
+                )
+            }
+            Handle::Opening(index) => {
+                let old = drag.before.openings()[index];
                 // Away from all walls, the door stays where it last was.
                 let Some(hit) = drag.before.nearest_wall(point, tolerance * 4.0) else {
                     return;
                 };
-                let Some(wall) = drag.before.rooms()[hit.room].wall(hit.wall) else {
+                let Some(wall) = drag.before.wall(hit.host) else {
                     return;
                 };
                 let moved = Opening {
-                    wall: hit.wall,
+                    host: hit.host,
                     offset_mm: offset_on_wall(wall.length(), hit.along_mm, old.width_mm, None),
                     ..old
                 };
-                plan.move_opening(room, index, hit.room, moved)
+                plan.set_opening(index, moved)
             }
         };
         match result {
@@ -388,6 +587,28 @@ impl EditorState {
             }
             Err(error) => self.message = Some(error.to_string()),
         }
+    }
+
+    /// The corners and wall ends of any plan.
+    fn snap_points_of(&self, plan: &Plan) -> Vec<Point> {
+        plan.outline()
+            .iter()
+            .copied()
+            .chain(
+                plan.inner_walls()
+                    .iter()
+                    .flat_map(|wall| [wall.start, wall.end]),
+            )
+            .collect()
+    }
+
+    /// [`Self::wall_point`] for another plan.
+    fn wall_point_in(&self, plan: &Plan, raw: Point, tolerance: f64, free: bool) -> Point {
+        let other = EditorState {
+            plan: plan.clone(),
+            ..EditorState::default()
+        };
+        other.wall_point(raw, tolerance, free)
     }
 
     /// Lets go. The whole drag becomes one step for undo.
@@ -400,11 +621,59 @@ impl EditorState {
         }
     }
 
-    /// Throws away the room being drawn.
+    // ----- cancelling and deleting -----
+
+    /// The right mouse button and the Escape key: cancels what is going on.
+    ///
+    /// 1. A drawing that has begun is thrown away.
+    /// 2. Otherwise a drawing tool is put away and the select tool comes back.
+    /// 3. Otherwise the selection is cleared.
+    pub fn cancel(&mut self) {
+        self.message = None;
+        if !self.draft.is_empty() {
+            self.draft.clear();
+        } else if self.tool != Tool::Select {
+            self.tool = Tool::Select;
+        } else {
+            self.selection = None;
+        }
+    }
+
+    /// Throws away the drawing that has begun.
     pub fn cancel_draft(&mut self) {
         self.draft.clear();
         self.message = None;
     }
+
+    /// Deletes what is selected, if it can be deleted.
+    pub fn delete_selected(&mut self) {
+        match self.selection {
+            Some(Item::Corner(corner)) => {
+                self.edit(|plan| plan.remove_corner(corner));
+            }
+            Some(Item::Wall(WallRef::Inner(wall))) => {
+                self.edit(|plan| plan.remove_inner_wall(wall));
+            }
+            Some(Item::Opening(opening)) => {
+                self.edit(|plan| plan.remove_opening(opening));
+            }
+            Some(Item::Outline) => {
+                self.edit(|plan| {
+                    plan.remove_outline();
+                    Ok(())
+                });
+                self.tool = Tool::Outline;
+            }
+            Some(Item::Wall(WallRef::Outline(_))) => {
+                self.message = Some(String::from(
+                    "An outside wall cannot be deleted. Remove one of its corners instead.",
+                ));
+            }
+            Some(Item::Region(_)) | None => {}
+        }
+    }
+
+    // ----- history -----
 
     pub fn can_undo(&self) -> bool {
         !self.draft.is_empty() || !self.past.is_empty()
@@ -414,7 +683,7 @@ impl EditorState {
         self.draft.is_empty() && !self.future.is_empty()
     }
 
-    /// While drawing, removes the last corner. Otherwise reverts the last change.
+    /// While drawing, removes the last point. Otherwise reverts the last change.
     pub fn undo(&mut self) {
         self.message = None;
         if self.draft.pop().is_some() {
@@ -422,6 +691,7 @@ impl EditorState {
         }
         if let Some(earlier) = self.past.pop() {
             self.future.push(std::mem::replace(&mut self.plan, earlier));
+            self.keep_selection_valid();
         }
     }
 
@@ -433,6 +703,7 @@ impl EditorState {
         if let Some(later) = self.future.pop() {
             self.past.push(std::mem::replace(&mut self.plan, later));
             self.message = None;
+            self.keep_selection_valid();
         }
     }
 }

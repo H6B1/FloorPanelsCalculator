@@ -1,39 +1,104 @@
 //! A drawing of the calculated floor, made with SVG (vector graphics built into
 //! browsers).
 
-use floor_core::{
-    Estimate, Layout, OpeningKind, Plan, Point, Rect, RoomEstimate, RoomStatus, Swing, rotate,
-};
+use floor_core::{Estimate, OpeningKind, Plan, Point, Swing, WallRef};
 use leptos::prelude::*;
+use leptos::{ev, svg};
 
-/// Draws the panels of every room, with walls, doors and windows. Offcuts are
-/// faint red.
+use crate::plan_editor::ViewBox;
+
+/// The view is this many times larger than the plan, which leaves room for the
+/// numbers that float over the picture.
+pub const FIT_SPACE: f64 = 1.45;
+
+/// Draws the panels of every region, with walls, doors and windows. Offcuts are
+/// faint red. It fills its parent. Dragging moves the picture and the wheel
+/// zooms, as on the floor plan.
+///
+/// `fitted` tells whether the view has been set to show the whole plan; the first
+/// drawing does that, and afterwards the view is left to the user.
 #[component]
-pub fn Preview(estimate: Estimate, plan: Plan) -> impl IntoView {
-    // The drawing must show the rooms and the offcuts sticking out of them.
-    // Panels are stored in pattern coordinates, so their corners are turned
-    // back to plan coordinates first.
-    let mut points: Vec<Point> = plan
-        .rooms()
-        .iter()
-        .flat_map(|room| room.corners().iter().copied())
-        .collect();
-    for room in &estimate.rooms {
-        for placed in shown(room).into_iter().flat_map(|layout| &layout.panels) {
-            points.extend(corners(placed.panel).map(|p| rotate(p, room.direction_deg)));
+pub fn Preview(
+    estimate: Estimate,
+    plan: Plan,
+    view_box: RwSignal<ViewBox>,
+    fitted: RwSignal<bool>,
+) -> impl IntoView {
+    // A reference to the SVG element, to ask the browser how big it is.
+    let element = NodeRef::<svg::Svg>::new();
+    // The last screen position while dragging.
+    let drag = RwSignal::new(None::<(f64, f64)>);
+
+    // The view has the shape of the drawing area, so the picture is not stretched.
+    let measure = move || {
+        let svg = element.get_untracked()?;
+        let rect = svg.get_bounding_client_rect();
+        (rect.width() > 0.0).then(|| rect.height() / rect.width())
+    };
+    let outline = plan.outline().to_vec();
+    Effect::new(move |_| {
+        if element.get().is_none() || fitted.get_untracked() {
+            return;
         }
-    }
-    let view_box = view_box(&points);
+        if let Some(aspect) = measure() {
+            view_box.set(ViewBox::fit_with_space(&outline, aspect, FIT_SPACE));
+            fitted.set(true);
+        }
+    });
+    window_event_listener(ev::resize, move |_| {
+        if let Some(aspect) = measure() {
+            view_box.update(|v| v.set_aspect(aspect));
+        }
+    });
+
+    // Screen position as a fraction of the drawing area.
+    let fraction = move |client_x: i32, client_y: i32| {
+        let rect = element.get()?.get_bounding_client_rect();
+        Some((
+            (f64::from(client_x) - rect.left()) / rect.width(),
+            (f64::from(client_y) - rect.top()) / rect.height(),
+        ))
+    };
+    let pointer_down = move |event: ev::PointerEvent| {
+        if let Some(position) = fraction(event.client_x(), event.client_y()) {
+            // Keeps receiving the mouse outside the drawing area. An error only
+            // means that this convenience is not available.
+            if let Some(svg) = element.get() {
+                let _ = svg.set_pointer_capture(event.pointer_id());
+            }
+            drag.set(Some(position));
+        }
+    };
+    let pointer_move = move |event: ev::PointerEvent| {
+        let (Some((from_x, from_y)), Some((x, y))) = (
+            drag.get_untracked(),
+            fraction(event.client_x(), event.client_y()),
+        ) else {
+            return;
+        };
+        view_box.update(|v| v.pan(x - from_x, y - from_y));
+        drag.set(Some((x, y)));
+    };
+    let wheel = move |event: ev::WheelEvent| {
+        event.prevent_default();
+        if let Some((x, y)) = fraction(event.client_x(), event.client_y()) {
+            let factor = if event.delta_y() > 0.0 {
+                1.15
+            } else {
+                1.0 / 1.15
+            };
+            view_box.update(|v| v.zoom(factor, v.to_plan(x, y)));
+        }
+    };
 
     // Layers, from the bottom: whole panels in red, then the used pieces on top
-    // so that only offcuts stay red, then the walls. Rooms whose floor stays are
-    // drawn without offcuts, in a muted colour.
+    // so that only offcuts stay red, then the walls.
     let whole_panels = estimate
-        .rooms
+        .regions
         .iter()
-        .filter_map(|room| Some((room, room.target.as_ref()?)))
-        .map(|(room, layout)| {
-            let panels = layout
+        .map(|region| {
+            let panels = region
+                .layout
                 .panels
                 .iter()
                 .map(|placed| {
@@ -41,62 +106,96 @@ pub fn Preview(estimate: Estimate, plan: Plan) -> impl IntoView {
                     view! { <rect class="offcut" x=r.x y=r.y width=r.length height=r.width /> }
                 })
                 .collect_view();
-            view! { <g transform=format!("rotate({})", room.direction_deg)>{panels}</g> }
+            view! { <g transform=format!("rotate({})", region.direction_deg)>{panels}</g> }
         })
         .collect_view();
     let pieces = estimate
-        .rooms
+        .regions
         .iter()
-        .filter_map(|room| Some((room, shown(room)?)))
-        .map(|(room, layout)| {
-            let class = if room.target.is_some() {
-                "piece"
-            } else {
-                "piece kept"
-            };
-            let pieces = layout
+        .map(|region| {
+            let pieces = region
+                .layout
                 .panels
                 .iter()
                 .flat_map(|placed| &placed.pieces)
-                .map(|piece| view! { <polygon class=class points=point_list(&piece.outline) /> })
+                .map(|piece| view! { <polygon class="piece" points=point_list(&piece.outline) /> })
                 .collect_view();
-            view! { <g transform=format!("rotate({})", room.direction_deg)>{pieces}</g> }
+            view! { <g transform=format!("rotate({})", region.direction_deg)>{pieces}</g> }
         })
         .collect_view();
-    let walls = plan
-        .rooms()
+    let outline_shape = (!plan.outline().is_empty())
+        .then(|| view! { <polygon class="wall" points=point_list(plan.outline()) /> });
+    let inner_walls = plan
+        .inner_walls()
         .iter()
-        .map(|room| {
-            let openings = room
-                .openings()
-                .iter()
-                .filter_map(|opening| {
-                    let wall = room.wall(opening.wall)?;
-                    let from = wall.point_at(opening.offset_mm);
-                    let to = wall.point_at(opening.offset_mm + opening.width_mm);
-                    let class = match opening.kind {
-                        OpeningKind::Door => "door",
-                        OpeningKind::Window => "window",
-                    };
-                    let arc = room.swing(opening).map(|s| swing_path(&s));
-                    Some(view! {
-                        <path class=format!("swing {class}") d=arc />
-                        <line class=class x1=from.x y1=from.y x2=to.x y2=to.y />
-                    })
-                })
-                .collect_view();
+        .map(|wall| {
             view! {
-                <polygon class="wall" points=point_list(room.corners()) />
-                {openings}
+                <line
+                    class="inner-wall"
+                    x1=wall.start.x
+                    y1=wall.start.y
+                    x2=wall.end.x
+                    y2=wall.end.y
+                    stroke-width=wall.thickness_mm
+                />
             }
+        })
+        .collect_view();
+    let openings = plan
+        .openings()
+        .iter()
+        .filter_map(|opening| {
+            let wall = plan.wall(opening.host)?;
+            let from = wall.point_at(opening.offset_mm);
+            let to = wall.point_at(opening.offset_mm + opening.width_mm);
+            let class = match opening.kind {
+                OpeningKind::Door => "door",
+                OpeningKind::Window => "window",
+            };
+            let arc = plan.swing(opening).map(|s| swing_path(&s));
+            let hole = matches!(opening.host, WallRef::Inner(_)).then(|| {
+                let thickness = plan.thickness_of(opening.host);
+                view! {
+                    <line
+                        class="hole"
+                        x1=from.x
+                        y1=from.y
+                        x2=to.x
+                        y2=to.y
+                        stroke-width=thickness
+                    />
+                }
+            });
+            Some(view! {
+                {hole}
+                <path class=format!("swing {class}") d=arc />
+                <line class=class x1=from.x y1=from.y x2=to.x y2=to.y />
+            })
         })
         .collect_view();
 
     view! {
-        <svg class="preview" viewBox=view_box role="img" aria-label="Floor layout">
+        <svg
+            node_ref=element
+            class="preview"
+            viewBox=move || {
+                let v = view_box.get();
+                format!("{} {} {} {}", v.x, v.y, v.width, v.height())
+            }
+            role="img"
+            aria-label="Floor layout"
+            on:pointerdown=pointer_down
+            on:pointermove=pointer_move
+            on:pointerup=move |_| drag.set(None)
+            on:pointercancel=move |_| drag.set(None)
+            on:wheel=wheel
+            on:contextmenu=|event| event.prevent_default()
+        >
             {whole_panels}
             {pieces}
-            {walls}
+            {inner_walls}
+            {openings}
+            {outline_shape}
         </svg>
     }
 }
@@ -117,44 +216,6 @@ pub fn swing_path(swing: &Swing) -> String {
     format!(
         "M {} {} L {} {} A {radius} {radius} 0 0 {clockwise} {} {}",
         hinge.x, hinge.y, open.x, open.y, closed.x, closed.y
-    )
-}
-
-/// The panels to draw in a room: the new ones, or those that stay.
-fn shown(room: &RoomEstimate) -> Option<&Layout> {
-    room.target.as_ref().or(match room.status {
-        RoomStatus::Keep => room.existing.as_ref(),
-        _ => None,
-    })
-}
-
-/// The four corners of a rectangle.
-fn corners(r: Rect) -> [Point; 4] {
-    [
-        Point::new(r.x, r.y),
-        Point::new(r.right(), r.y),
-        Point::new(r.right(), r.bottom()),
-        Point::new(r.x, r.bottom()),
-    ]
-}
-
-/// The `viewBox` that shows all points with a small margin. Our unit stays one
-/// millimetre, and the browser scales the picture to fit the page.
-fn view_box(points: &[Point]) -> String {
-    let first = points.first().copied().unwrap_or(Point::new(0.0, 0.0));
-    let (low, high) = points.iter().fold((first, first), |(low, high), p| {
-        (
-            Point::new(low.x.min(p.x), low.y.min(p.y)),
-            Point::new(high.x.max(p.x), high.y.max(p.y)),
-        )
-    });
-    let margin = (high.x - low.x).max(high.y - low.y) * 0.02;
-    format!(
-        "{} {} {} {}",
-        low.x - margin,
-        low.y - margin,
-        high.x - low.x + 2.0 * margin,
-        high.y - low.y + 2.0 * margin,
     )
 }
 

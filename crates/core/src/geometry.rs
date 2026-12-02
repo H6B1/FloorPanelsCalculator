@@ -26,7 +26,8 @@ impl Point {
     /// The point rounded to a thousandth of a millimetre, which removes
     /// leftovers such as 4.999999999 after calculations.
     pub fn tidy(self) -> Self {
-        let round = |value: f64| (value * 1000.0).round() / 1000.0;
+        // Adding 0.0 turns "-0" into "0".
+        let round = |value: f64| (value * 1000.0).round() / 1000.0 + 0.0;
         Self::new(round(self.x), round(self.y))
     }
 

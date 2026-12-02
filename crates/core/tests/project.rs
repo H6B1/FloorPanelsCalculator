@@ -1,8 +1,8 @@
 //! Saving and loading projects, and errors of the whole calculation.
 
 use floor_core::{
-    EstimateError, Opening, OpeningKind, Plan, PlanRoom, Point, Price, PriceUnit, Project,
-    ProjectError, Settings, estimate,
+    EstimateError, InnerWall, Opening, OpeningKind, Plan, Point, Price, PriceUnit, Project,
+    ProjectError, Settings, WallRef, estimate,
 };
 
 fn project() -> Project {
@@ -10,18 +10,23 @@ fn project() -> Project {
         .map(|(x, y)| Point::new(x, y))
         .to_vec();
     let mut plan = Plan::default();
-    plan.add_room(PlanRoom::new("Kitchen", corners).unwrap());
-    plan.add_opening(
-        0,
-        Opening {
-            kind: OpeningKind::Door,
-            wall: 0,
-            offset_mm: 100.0,
-            width_mm: 900.0,
-            flip_hinge: false,
-            opens_out: false,
-        },
-    )
+    plan.create_outline(corners).unwrap();
+    plan.add_inner_wall(InnerWall {
+        start: Point::new(2000.0, 0.0),
+        end: Point::new(2000.0, 3000.0),
+        thickness_mm: 100.0,
+    })
+    .unwrap();
+    plan.add_opening(Opening {
+        kind: OpeningKind::Door,
+        host: WallRef::Outline(0),
+        offset_mm: 100.0,
+        width_mm: 900.0,
+        flip_hinge: false,
+        opens_out: false,
+        floor_side_a: true,
+        floor_side_b: false,
+    })
     .unwrap();
     let settings = Settings {
         price: Some(Price {
@@ -38,7 +43,7 @@ fn project() -> Project {
 fn a_saved_project_loads_unchanged() {
     let saved = project().to_json();
 
-    assert!(saved.contains("\"version\": 1"));
+    assert!(saved.contains("\"version\": 2"));
     assert_eq!(Project::from_json(&saved), Ok(project()));
 }
 
@@ -46,17 +51,25 @@ fn a_saved_project_loads_unchanged() {
 fn other_format_versions_are_named_in_the_error() {
     let newer = project()
         .to_json()
-        .replace("\"version\": 1", "\"version\": 2");
+        .replace("\"version\": 2", "\"version\": 3");
 
     assert_eq!(
         Project::from_json(&newer),
-        Err(ProjectError::UnknownVersion(2))
+        Err(ProjectError::UnknownVersion(3))
+    );
+}
+
+#[test]
+fn files_from_the_room_based_versions_are_named_as_old() {
+    assert_eq!(
+        Project::from_json("{\"version\": 1, \"plan\": {\"rooms\": []}}"),
+        Err(ProjectError::UnknownVersion(1))
     );
 }
 
 #[test]
 fn a_file_that_is_not_a_project_is_refused() {
-    for text in ["", "hello", "{}", "{\"version\": 1}"] {
+    for text in ["", "hello", "{}", "{\"version\": 2}"] {
         assert!(
             matches!(Project::from_json(text), Err(ProjectError::NotAProject(_))),
             "input: {text:?}"
@@ -80,12 +93,12 @@ fn a_file_with_an_impossible_door_is_refused() {
 fn an_empty_plan_has_no_estimate() {
     assert_eq!(
         estimate(&Plan::default(), &Settings::default()),
-        Err(EstimateError::NoRooms)
+        Err(EstimateError::NoRegions)
     );
 }
 
 #[test]
-fn a_room_too_small_for_the_gap_is_named() {
+fn a_region_too_small_for_the_gap_is_named() {
     let settings = Settings {
         wall_gap_mm: 2000.0,
         ..Settings::default()
@@ -93,7 +106,7 @@ fn a_room_too_small_for_the_gap_is_named() {
 
     let error = estimate(&project().plan, &settings).unwrap_err();
 
-    assert!(error.to_string().starts_with("Kitchen:"), "{error}");
+    assert!(error.to_string().starts_with("Region 1:"), "{error}");
 }
 
 #[test]
@@ -108,14 +121,36 @@ fn a_negative_price_is_rejected() {
 }
 
 #[test]
-fn doors_saved_without_swing_settings_get_the_normal_swing() {
+fn doors_saved_without_swing_or_floor_settings_get_the_normal_ones() {
     // A file written before these settings existed does not contain them.
     let older: String = project()
         .to_json()
-        .replace("\"width_mm\": 900.0,", "\"width_mm\": 900.0")
         .lines()
-        .filter(|line| !line.contains("flip_hinge") && !line.contains("opens_out"))
+        .filter(|line| {
+            !["flip_hinge", "opens_out", "floor_side_b"]
+                .iter()
+                .any(|name| line.contains(name))
+        })
+        // The last field of the door is now `floor_side_a`, with no comma.
+        .map(|line| line.replace("\"floor_side_a\": true,", "\"floor_side_a\": true"))
         .collect();
 
-    assert_eq!(Project::from_json(&older), Ok(project()));
+    let loaded = Project::from_json(&older).unwrap();
+    let door = loaded.plan.openings()[0];
+    assert!(!door.flip_hinge && !door.opens_out && !door.floor_side_b);
+    assert!(door.floor_side_a);
+}
+
+#[test]
+fn an_inner_wall_outside_the_outline_in_a_file_is_refused() {
+    let mut file: serde_json::Value = serde_json::from_str(&project().to_json()).unwrap();
+    file["plan"]["inner_walls"][0]["start"]["x"] = serde_json::json!(9000.0);
+
+    assert!(
+        matches!(
+            Project::from_json(&file.to_string()),
+            Err(ProjectError::NotAProject(_))
+        ),
+        "{file}"
+    );
 }

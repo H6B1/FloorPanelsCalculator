@@ -1,12 +1,12 @@
 //! The second screen: the product and pattern on the left, results on the right.
 
-use floor_core::{Estimate, Plan, RoomStatus, Warning, estimate};
+use floor_core::{Estimate, Plan, Warning, estimate};
 use leptos::prelude::*;
 
 use crate::calculation::{FormValues, OffsetMode, PriceUnit};
 use crate::field::Field;
-use crate::plan_editor::{EditorState, status_label};
-use crate::preview::Preview;
+use crate::plan_editor::ViewBox;
+use crate::preview::{FIT_SPACE, Preview};
 
 /// Currencies offered in the list. Amounts are never converted.
 const CURRENCIES: [&str; 9] = [
@@ -89,12 +89,7 @@ impl Form {
 
 /// The whole screen. Nothing is calculated while it is hidden.
 #[component]
-pub fn Panels(
-    form: Form,
-    editor: RwSignal<EditorState>,
-    plan: Memo<Plan>,
-    visible: Signal<bool>,
-) -> impl IntoView {
+pub fn Panels(form: Form, plan: Memo<Plan>, visible: Signal<bool>) -> impl IntoView {
     // A "memo" is calculated from signals, again whenever one of them changes.
     let result = Memo::new(move |_| {
         if !visible.get() {
@@ -106,23 +101,43 @@ pub fn Panels(
         }))
     });
 
-    // Kept here, so that the list stays open while the results are redrawn.
+    // Kept here, so that the list stays open and the picture stays where the user
+    // put it while the results are redrawn.
     let warnings_open = RwSignal::new(false);
+    let view_box = RwSignal::new(ViewBox::default());
+    // Whether the picture shows the whole plan. Every visit starts with that.
+    let fitted = RwSignal::new(false);
+    Effect::new(move |_| {
+        if !visible.get() {
+            fitted.set(false);
+        }
+    });
 
     view! {
         <div class="columns">
-            <SettingsForm form editor plan />
-            <section aria-live="polite">
+            <SettingsForm form />
+            <section class="stage" aria-live="polite">
                 {move || match result.get() {
                     // `into_any` gives all branches the same type.
                     Some(Ok(estimate)) => {
                         // Reading these here redraws the results when only the
                         // currency or a door changes.
                         let currency = form.currency.get();
-                        view! { <Results estimate plan=plan.get() currency warnings_open /> }
+                        view! {
+                            <Results
+                                estimate
+                                plan=plan.get()
+                                currency
+                                warnings_open
+                                view_box
+                                fitted
+                            />
+                        }
                             .into_any()
                     }
-                    Some(Err(message)) => view! { <p class="error">{message}</p> }.into_any(),
+                    Some(Err(message)) => {
+                        view! { <p class="error card message-card">{message}</p> }.into_any()
+                    }
                     None => ().into_any(),
                 }}
             </section>
@@ -131,7 +146,7 @@ pub fn Panels(
 }
 
 #[component]
-fn SettingsForm(form: Form, editor: RwSignal<EditorState>, plan: Memo<Plan>) -> impl IntoView {
+fn SettingsForm(form: Form) -> impl IntoView {
     // The joint positions that the typed offsets stand for, to check them.
     let joints = move || {
         let settings = form.values().to_settings().ok()?;
@@ -169,7 +184,6 @@ fn SettingsForm(form: Form, editor: RwSignal<EditorState>, plan: Memo<Plan>) -> 
                 <p>{joints}</p>
                 <Field label="Row direction" value=form.row_direction unit="°" />
                 <small>"0 is left to right, 90 top to bottom."</small>
-                <Alignment editor plan />
             </fieldset>
             <fieldset>
                 <legend>"Rules"</legend>
@@ -204,67 +218,6 @@ fn SettingsForm(form: Form, editor: RwSignal<EditorState>, plan: Memo<Plan>) -> 
     }
 }
 
-/// Chooses which kept room the pattern continues from.
-#[component]
-fn Alignment(editor: RwSignal<EditorState>, plan: Memo<Plan>) -> impl IntoView {
-    let kept = move || {
-        plan.with(|plan| {
-            plan.rooms()
-                .iter()
-                .enumerate()
-                .filter(|(_, room)| room.status() == RoomStatus::Keep)
-                .map(|(index, room)| (index, room.name().to_string()))
-                .collect::<Vec<_>>()
-        })
-    };
-
-    view! {
-        {move || {
-            let options = kept();
-            if options.is_empty() {
-                return view! {
-                    <small>
-                        "To continue the pattern of an existing floor, set that room to "
-                        "\"Keep as it is\" on the floor plan."
-                    </small>
-                }
-                    .into_any();
-            }
-            let chosen = plan.with(|plan| plan.reference_room());
-            view! {
-                <label>
-                    <span>"Continue the pattern of"</span>
-                    <select on:change=move |event| {
-                        let reference = event_target_value(&event).parse::<usize>().ok();
-                        editor
-                            .update(|e| {
-                                e.edit(|plan| plan.set_reference_room(reference));
-                            });
-                    }>
-                        <option value="" prop:selected=chosen.is_none()>
-                            "No room: each starts in its corner"
-                        </option>
-                        {options
-                            .into_iter()
-                            .map(|(index, name)| {
-                                view! {
-                                    <option
-                                        value=index.to_string()
-                                        prop:selected=chosen == Some(index)
-                                    >
-                                        {name}
-                                    </option>
-                                }
-                            })
-                            .collect_view()}
-                    </select>
-                </label>
-            }
-                .into_any()
-        }}
-    }
-}
-
 /// One radio button of a group called `group`.
 fn choice<T>(
     chosen: RwSignal<T>,
@@ -288,13 +241,15 @@ where
     }
 }
 
-/// Totals, rooms, warnings and the drawing.
+/// Totals, regions, warnings and the drawing.
 #[component]
 fn Results(
     estimate: Estimate,
     plan: Plan,
     currency: String,
     warnings_open: RwSignal<bool>,
+    view_box: RwSignal<ViewBox>,
+    fitted: RwSignal<bool>,
 ) -> impl IntoView {
     let summary = estimate.summary;
     let pack_area = estimate.panel.pack_area_m2();
@@ -307,82 +262,92 @@ fn Results(
         }
     });
 
-    let rooms = estimate
-        .rooms
+    let rows = estimate
+        .regions
         .iter()
-        .map(|room| {
-            let panels = room.target.as_ref().map_or_else(
-                || String::from("not counted"),
-                |t| t.panels.len().to_string(),
-            );
+        .map(|region| {
             view! {
                 <tr>
-                    <td>{room.name.clone()}</td>
-                    <td>{status_label(room.status)}</td>
-                    <td>{format!("{:.2} m²", room.floor_area_m2)}</td>
-                    <td>{panels}</td>
+                    <td>{region.name.clone()}</td>
+                    <td>{format!("{:.2} m²", region.floor_area_m2)}</td>
+                    <td>{region.layout.panels.len()}</td>
                 </tr>
             }
         })
         .collect_view();
 
     let warnings: Vec<String> = estimate
-        .rooms
+        .regions
         .iter()
-        .flat_map(|room| {
-            room.warnings
+        .flat_map(|region| {
+            region
+                .warnings
                 .iter()
-                .map(|&warning| describe(&room.name, warning))
+                .map(|&warning| describe(&region.name, warning))
         })
         .collect();
+    let zoom = move |factor: f64| view_box.update(|v| v.zoom(factor, v.centre()));
+    let outline = plan.outline().to_vec();
+    let fit = move |_| {
+        let aspect = view_box.with_untracked(|v| v.aspect);
+        view_box.set(ViewBox::fit_with_space(&outline, aspect, FIT_SPACE));
+    };
+
+    // The picture fills the screen. The numbers float over it, so the plan can be
+    // as large as possible and stays in the middle.
     view! {
-        <div class="summary">
-            <dl class="totals">
-            <div>
-                <dt>"Packs to buy"</dt>
-                <dd>{summary.packs}</dd>
+        <Preview estimate plan view_box fitted />
+        <div class="overlay">
+            <div class="card totals-card">
+                <dl class="totals">
+                    <div>
+                        <dt>"Packs to buy"</dt>
+                        <dd>{summary.packs}</dd>
+                    </div>
+                    {cost}
+                    <div>
+                        <dt>"Panels"</dt>
+                        <dd>{summary.panels}</dd>
+                    </div>
+                    <div>
+                        <dt>"Cut"</dt>
+                        <dd>{summary.cut_panels}</dd>
+                    </div>
+                    <div>
+                        <dt>"Spare"</dt>
+                        <dd>{summary.spare_panels}</dd>
+                    </div>
+                </dl>
+                <p>
+                    {format!(
+                        "Floor {:.2} m², bought {:.2} m² ({pack_area:.2} m² per pack).",
+                        summary.floor_area_m2,
+                        summary.bought_area_m2,
+                    )}
+                </p>
             </div>
-            {cost}
-            <div>
-                <dt>"Panels on the floor"</dt>
-                <dd>{summary.panels}</dd>
+            <div class="controls">
+                <Warnings warnings open=warnings_open />
+                <button type="button" on:click=move |_| zoom(0.8)>"Zoom in"</button>
+                <button type="button" on:click=move |_| zoom(1.25)>"Zoom out"</button>
+                <button type="button" on:click=fit>"Show all"</button>
             </div>
-            <div>
-                <dt>"of them cut"</dt>
-                <dd>{summary.cut_panels}</dd>
+            <div class="card regions-card">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>"Region"</th>
+                            <th>"Floor area"</th>
+                            <th>"Panels"</th>
+                        </tr>
+                    </thead>
+                    <tbody>{rows}</tbody>
+                </table>
+                <small>
+                    "Offcuts are not reused yet, and panels do not run through doors yet."
+                </small>
             </div>
-            <div>
-                <dt>"Spare panels"</dt>
-                <dd>{summary.spare_panels}</dd>
-            </div>
-            </dl>
-            <Warnings warnings open=warnings_open />
         </div>
-        <p>
-            {format!(
-                "Floor: {:.2} m². Bought: {:.2} m² ({pack_area:.2} m² per pack).",
-                summary.floor_area_m2,
-                summary.bought_area_m2,
-            )}
-        </p>
-        <p>
-            <small>
-                "Offcuts are not reused yet: every cut piece counts as a new panel. "
-                "Panels do not run through doors yet: a panel in a doorway is counted in both rooms."
-            </small>
-        </p>
-        <table>
-            <thead>
-                <tr>
-                    <th>"Room"</th>
-                    <th>"Floor"</th>
-                    <th>"Area"</th>
-                    <th>"Panels"</th>
-                </tr>
-            </thead>
-            <tbody>{rooms}</tbody>
-        </table>
-        <Preview estimate plan />
     }
 }
 

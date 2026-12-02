@@ -21,10 +21,11 @@ pub mod panel;
 pub mod pattern;
 pub mod plan;
 pub mod project;
+pub mod regions;
 pub mod settings;
 pub mod summary;
 
-pub use estimate::{Estimate, EstimateError, RoomEstimate, estimate};
+pub use estimate::{Estimate, EstimateError, RegionEstimate, estimate};
 pub use floor::{Floor, FloorError};
 pub use geometry::{Point, Rect, distance_to_segment, rotate, segments_touch};
 pub use layout::{
@@ -33,8 +34,10 @@ pub use layout::{
 pub use panel::{PanelSpec, PanelSpecError};
 pub use pattern::{PatternError, StraightPattern};
 pub use plan::{
-    MIN_WALL_MM, Opening, OpeningKind, Plan, PlanError, PlanRoom, RoomStatus, Swing, Wall, WallHit,
+    DEFAULT_THICKNESS_MM, InnerWall, MAX_THICKNESS_MM, MIN_WALL_MM, Opening, OpeningKind, Plan,
+    PlanError, Swing, Wall, WallHit, WallRef,
 };
 pub use project::{PROJECT_VERSION, Project, ProjectError};
+pub use regions::{Region, regions};
 pub use settings::{OffsetMode, Price, PriceUnit, Settings};
 pub use summary::{Summary, SummaryError};

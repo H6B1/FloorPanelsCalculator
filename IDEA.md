@@ -1,6 +1,6 @@
 # Floor Panels Calculator: specification
 
-Status: **draft v0.5** (milestone 5)
+Status: **draft v0.5** (milestone R1)
 
 Proposals from v0.3 were accepted on 2026-11-30. Open points are in section 16.
 
@@ -233,7 +233,7 @@ can be added later without changing the core.
 | 3 | **First usable version:** material, straight pattern in any room shape, row direction, offcuts, packs, price, save/load |
 | 4 | Custom pattern editor |
 | 5 | Room status (new, keep, lift and lay again, ignore), existing floor, pattern continuing from a kept room |
-| 5b | Panels running through doors (needs wall thickness) |
+| 5b, 6 | **Replaced** by the surface redesign in [docs/surfaces.md](docs/surfaces.md) (milestones R1 to R4) |
 | 6 | Reuse, broken panels, with/without comparison |
 | 7 | Herringbone and chevron |
 | Later | Login and server, mobile |
@@ -256,4 +256,4 @@ can be added later without changing the core.
 
 ## 17. Open questions
 
-None at the moment.
+See the end of [docs/surfaces.md](docs/surfaces.md): the project is being turned from room oriented into surface oriented.

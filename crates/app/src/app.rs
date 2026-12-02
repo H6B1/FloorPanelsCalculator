@@ -43,15 +43,11 @@ pub fn App() -> impl IntoView {
     notice.set(problem);
 
     let form = Form::new(FormValues::from_settings(&start.settings));
-    let view_box = RwSignal::new(ViewBox::fit(
-        &start
-            .plan
-            .rooms()
-            .iter()
-            .flat_map(|room| room.corners().iter().copied())
-            .collect::<Vec<_>>(),
-    ));
     let editor = RwSignal::new(EditorState::with_plan(start.plan));
+    let view_box = RwSignal::new(ViewBox::fit(
+        &editor.with_untracked(EditorState::snap_points),
+        0.7,
+    ));
 
     let plan = Memo::new(move |_| editor.with(|e| e.plan.clone()));
     // The project as it would be saved. While a field holds something that is
@@ -77,8 +73,9 @@ pub fn App() -> impl IntoView {
     let show_project = move |new: Project| {
         form.set(FormValues::from_settings(&new.settings));
         editor.update(|e| e.replace_plan(new.plan));
-        let corners = editor.with_untracked(EditorState::corners);
-        view_box.set(ViewBox::fit(&corners));
+        let points = editor.with_untracked(EditorState::snap_points);
+        let aspect = view_box.with_untracked(|v| v.aspect);
+        view_box.set(ViewBox::fit(&points, aspect));
     };
 
     let new_project = move |_| {
@@ -100,7 +97,7 @@ pub fn App() -> impl IntoView {
         spawn_local(async move {
             match storage::read_file(file).await {
                 Ok(opened) => {
-                    let empty = plan.with_untracked(|p| p.rooms().is_empty());
+                    let empty = plan.with_untracked(|p| p.outline().is_empty());
                     if empty || confirm("Replace the current project with this file?") {
                         show_project(opened);
                         notice.set(None);
@@ -148,7 +145,7 @@ pub fn App() -> impl IntoView {
                 <PlanEditor editor view_box />
             </section>
             <section hidden=move || screen.get() != Screen::Panels>
-                <Panels form editor plan visible=Signal::derive(move || screen.get() == Screen::Panels) />
+                <Panels form plan visible=Signal::derive(move || screen.get() == Screen::Panels) />
             </section>
         </main>
     }
