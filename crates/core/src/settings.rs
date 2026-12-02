@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::geometry::{Mirror, Point, rotate};
+
 /// What the numbers of the row offsets are measured from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -22,8 +24,8 @@ pub enum PriceUnit {
     SquareMetre,
 }
 
-/// The price of a product. The currency is chosen for the whole project; amounts
-/// are never converted.
+/// The price of a product. The currency is a preference of the person using the
+/// program, not part of the project; amounts are never converted.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Price {
     /// Amount of money.
@@ -57,6 +59,44 @@ impl Default for Product {
     }
 }
 
+/// The corner of a floor where laying starts, as seen on the plan.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StartCorner {
+    /// The top left corner of the plan.
+    #[default]
+    TopLeft,
+    /// The top right corner.
+    TopRight,
+    /// The bottom left corner.
+    BottomLeft,
+    /// The bottom right corner.
+    BottomRight,
+}
+
+impl StartCorner {
+    /// How a floor whose rows run in `direction_deg` has to be turned over so
+    /// that this corner becomes the top left one in the frame of the rows.
+    ///
+    /// Rows run from the starting corner away from it, and later rows stack away
+    /// from it too.
+    pub fn mirror(self, direction_deg: f64) -> Mirror {
+        // A vector from the middle of the floor to the corner, on the plan.
+        let (to_x, to_y) = match self {
+            Self::TopLeft => (-1.0, -1.0),
+            Self::TopRight => (1.0, -1.0),
+            Self::BottomLeft => (-1.0, 1.0),
+            Self::BottomRight => (1.0, 1.0),
+        };
+        // The same vector in the frame of the rows.
+        let turned = rotate(Point::new(to_x, to_y), -direction_deg);
+        Mirror {
+            x: turned.x > 1e-3,
+            y: turned.y > 1e-3,
+        }
+    }
+}
+
 /// How the panels of a floor are arranged.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PatternSpec {
@@ -66,6 +106,9 @@ pub struct PatternSpec {
     pub offset_mode: OffsetMode,
     /// Direction of the rows: 0 is left to right, 90 top to bottom.
     pub row_direction_deg: f64,
+    /// Where laying starts.
+    #[serde(default)]
+    pub start_corner: StartCorner,
 }
 
 impl Default for PatternSpec {
@@ -74,6 +117,7 @@ impl Default for PatternSpec {
             row_offsets_mm: vec![0.0, 345.0, 310.0],
             offset_mode: OffsetMode::FromPreviousRow,
             row_direction_deg: 0.0,
+            start_corner: StartCorner::TopLeft,
         }
     }
 }
@@ -89,8 +133,6 @@ pub struct Settings {
     pub min_piece_mm: f64,
     /// Narrower rows are reported.
     pub min_row_width_mm: f64,
-    /// Currency code, such as `EUR`, for all prices.
-    pub currency: String,
 }
 
 impl Default for Settings {
@@ -100,7 +142,6 @@ impl Default for Settings {
             spare_percent: 5.0,
             min_piece_mm: 300.0,
             min_row_width_mm: 50.0,
-            currency: String::from("EUR"),
         }
     }
 }

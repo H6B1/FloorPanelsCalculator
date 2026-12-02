@@ -4,9 +4,10 @@ use std::fmt;
 
 use geo::Area as _;
 use geo::algorithm::buffer::{BufferStyle, LineJoin};
+use geo::orient::{Direction, Orient};
 use geo::{Buffer, Coord, LineString, MapCoords, MultiPolygon, Polygon};
 
-use crate::geometry::{Point, Rect, rotate};
+use crate::geometry::{Mirror, Point, Rect, rotate};
 
 /// The area to be covered with panels: a room minus the gap along its walls.
 ///
@@ -18,6 +19,7 @@ pub struct Area {
     area: MultiPolygon<f64>,
     bounds: Rect,
     direction_deg: f64,
+    mirror: Mirror,
 }
 
 /// Why an [`Area`] could not be created.
@@ -66,15 +68,20 @@ impl Area {
             &MultiPolygon::new(vec![polygon.clone()]),
             wall_gap_mm,
             direction_deg,
+            Mirror::default(),
         )
     }
 
     /// Creates the area inside a shape that can have several parts, for example
     /// several regions joined by doorways.
+    ///
+    /// `mirror` turns the room over after it has been turned by the row direction,
+    /// so that the corner where laying starts becomes the top left one.
     pub fn from_shape(
         shape: &MultiPolygon<f64>,
         wall_gap_mm: f64,
         direction_deg: f64,
+        mirror: Mirror,
     ) -> Result<Self, AreaError> {
         if !wall_gap_mm.is_finite() || wall_gap_mm < 0.0 {
             return Err(AreaError::InvalidWallGap);
@@ -84,12 +91,15 @@ impl Area {
         }
         // Turn the room so that the rows run left to right.
         let room = shape.map_coords(|c| {
-            let turned = rotate(Point::new(c.x, c.y), -direction_deg);
+            let turned = mirror.apply(rotate(Point::new(c.x, c.y), -direction_deg));
             Coord {
                 x: turned.x,
                 y: turned.y,
             }
         });
+        // Turning a shape over also turns its corners the other way round, which
+        // the library does not like.
+        let room = room.orient(Direction::Default);
 
         // A "buffer" with a negative distance moves every wall inwards.
         let area = if wall_gap_mm > 0.0 {
@@ -113,12 +123,19 @@ impl Area {
             area,
             bounds,
             direction_deg,
+            mirror,
         })
     }
 
     /// The smallest rectangle around the floor, in pattern coordinates.
     pub fn bounds(&self) -> Rect {
         self.bounds
+    }
+
+    /// How the area was turned over. Layouts are in the turned frame: to draw them
+    /// on the plan, undo the mirror first, then turn by the row direction.
+    pub fn mirror(&self) -> Mirror {
+        self.mirror
     }
 
     /// Direction of the rows on the plan, in degrees.

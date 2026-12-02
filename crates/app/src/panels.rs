@@ -3,10 +3,13 @@
 use floor_core::{Estimate, Plan, Warning, estimate};
 use leptos::prelude::*;
 
-use crate::calculation::{CURRENCIES, FormValues};
-use crate::field::Field;
+use crate::calculation::FormValues;
+use crate::field::{Field, LengthField};
 use crate::plan_editor::ViewBox;
+use crate::preferences::prefs;
 use crate::preview::{FIT_SPACE, Preview};
+use crate::units::Units;
+use crate::zoom_buttons::ZoomButtons;
 
 /// The rules form fields as signals: values that the page watches and updates.
 #[derive(Clone, Copy)]
@@ -15,7 +18,6 @@ pub struct Form {
     spare_percent: RwSignal<String>,
     min_piece: RwSignal<String>,
     min_row_width: RwSignal<String>,
-    currency: RwSignal<String>,
 }
 
 impl Form {
@@ -25,7 +27,6 @@ impl Form {
             spare_percent: RwSignal::new(values.spare_percent),
             min_piece: RwSignal::new(values.min_piece),
             min_row_width: RwSignal::new(values.min_row_width),
-            currency: RwSignal::new(values.currency),
         }
     }
 
@@ -36,7 +37,6 @@ impl Form {
             spare_percent: self.spare_percent.get(),
             min_piece: self.min_piece.get(),
             min_row_width: self.min_row_width.get(),
-            currency: self.currency.get(),
         }
     }
 
@@ -46,7 +46,6 @@ impl Form {
         self.spare_percent.set(values.spare_percent);
         self.min_piece.set(values.min_piece);
         self.min_row_width.set(values.min_row_width);
-        self.currency.set(values.currency);
     }
 }
 
@@ -84,13 +83,15 @@ pub fn Panels(form: Form, plan: Memo<Plan>, visible: Signal<bool>) -> impl IntoV
                     // `into_any` gives all branches the same type.
                     Some(Ok(estimate)) => {
                         // Reading these here redraws the results when only the
-                        // currency or a door changes.
-                        let currency = form.currency.get();
+                        // currency, the unit or a door changes.
+                        let currency = prefs().currency.get();
+                        let units = prefs().units.get();
                         view! {
                             <Results
                                 estimate
                                 plan=plan.get()
                                 currency
+                                units
                                 warnings_open
                                 view_box
                                 fitted
@@ -114,34 +115,15 @@ fn SettingsForm(form: Form) -> impl IntoView {
         <form on:submit=|event| event.prevent_default()>
             <p class="hint">
                 "The panels, pattern and price belong to each floor. Select a floor on the "
-                "floor plan to change them. These rules are the same for all floors."
+                "floor plan to change them. These rules are the same for all floors. Units "
+                "and currency are in the settings (the gear in the top right corner)."
             </p>
             <fieldset>
                 <legend>"Rules"</legend>
-                <Field label="Wall gap" value=form.wall_gap unit="mm" />
+                <LengthField label="Wall gap" value=form.wall_gap />
                 <Field label="Spare" value=form.spare_percent unit="%" />
-                <Field label="Minimum end piece" value=form.min_piece unit="mm" />
-                <Field label="Minimum row width" value=form.min_row_width unit="mm" />
-            </fieldset>
-            <fieldset>
-                <legend>"Prices"</legend>
-                <label>
-                    <span>"Currency"</span>
-                    <select on:change=move |event| form.currency.set(event_target_value(&event))>
-                        {CURRENCIES
-                            .map(|code| {
-                                view! {
-                                    <option
-                                        value=code
-                                        prop:selected=move || form.currency.get() == code
-                                    >
-                                        {code}
-                                    </option>
-                                }
-                            })}
-                    </select>
-                </label>
-                <small>"Amounts are never converted. Prices are set per floor."</small>
+                <LengthField label="Minimum end piece" value=form.min_piece />
+                <LengthField label="Minimum row width" value=form.min_row_width />
             </fieldset>
         </form>
     }
@@ -153,6 +135,7 @@ fn Results(
     estimate: Estimate,
     plan: Plan,
     currency: String,
+    units: Units,
     warnings_open: RwSignal<bool>,
     view_box: RwSignal<ViewBox>,
     fitted: RwSignal<bool>,
@@ -195,9 +178,9 @@ fn Results(
                 <tr>
                     <td>
                         {format!(
-                            "{} × {} mm, {} per pack",
-                            product.product.length_mm,
-                            product.product.width_mm,
+                            "{} × {}, {} per pack",
+                            units.field(product.product.length_mm),
+                            units.short(product.product.width_mm),
                             product.product.panels_per_pack,
                         )}
                     </td>
@@ -221,7 +204,7 @@ fn Results(
             floor
                 .warnings
                 .iter()
-                .map(|&warning| describe(&floor.name, warning))
+                .map(|&warning| describe(&floor.name, warning, units))
         })
         .collect();
 
@@ -238,7 +221,7 @@ fn Results(
 
     let zoom = move |factor: f64| view_box.update(|v| v.zoom(factor, v.centre()));
     let outline = plan.outline().to_vec();
-    let fit = move |_| {
+    let fit = move |()| {
         let aspect = view_box.with_untracked(|v| v.aspect);
         view_box.set(ViewBox::fit_with_space(&outline, aspect, FIT_SPACE));
     };
@@ -272,10 +255,8 @@ fn Results(
             </div>
             <div class="controls">
                 <Warnings warnings open=warnings_open />
-                <button type="button" on:click=move |_| zoom(0.8)>"Zoom in"</button>
-                <button type="button" on:click=move |_| zoom(1.25)>"Zoom out"</button>
-                <button type="button" on:click=fit>"Show all"</button>
             </div>
+            <ZoomButtons zoom=Callback::new(zoom) focus=Callback::new(fit) />
             <div class="card regions-card">
                 <table>
                     <thead>
@@ -338,15 +319,17 @@ fn Warnings(warnings: Vec<String>, open: RwSignal<bool>) -> impl IntoView {
 }
 
 /// A warning as a sentence. Rows are counted from 1 for people.
-fn describe(floor: &str, warning: Warning) -> String {
+fn describe(floor: &str, warning: Warning, units: Units) -> String {
     match warning {
         Warning::ShortPiece { row, length_mm } => format!(
-            "{floor}, row {}: a piece is only {length_mm:.0} mm long.",
-            row + 1
+            "{floor}, row {}: a piece is only {} long.",
+            row + 1,
+            units.short(length_mm)
         ),
         Warning::NarrowRow { row, width_mm } => format!(
-            "{floor}, row {}: a piece is only {width_mm:.0} mm wide.",
-            row + 1
+            "{floor}, row {}: a piece is only {} wide.",
+            row + 1,
+            units.short(width_mm)
         ),
     }
 }

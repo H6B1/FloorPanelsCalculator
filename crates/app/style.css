@@ -174,7 +174,46 @@ main > section {
 }
 
 .canvas-area {
+  position: relative;
   min-height: 0;
+}
+
+/* Plus, minus and focus in the bottom right corner of a drawing. */
+.zoom-buttons {
+  position: absolute;
+  right: 0.75rem;
+  bottom: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  pointer-events: auto;
+}
+
+.zoom-buttons button {
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: color-mix(in srgb, Canvas 90%, transparent);
+  color: inherit;
+  font-size: 1.25rem;
+  line-height: 1;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 20%);
+  cursor: pointer;
+}
+
+.zoom-buttons button:hover {
+  background: var(--accent);
+  color: white;
+}
+
+/* In the results, the buttons sit in the same corner of the overlay. */
+.overlay .zoom-buttons {
+  position: static;
+  grid-column: 3;
+  grid-row: 3;
+  align-self: end;
 }
 
 /* The results screen: the form and the results scroll separately. */
@@ -317,23 +356,6 @@ button.link {
 
 .children {
   margin-left: 0.75rem;
-}
-
-.outliner-title {
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
-  margin-bottom: 0.5rem;
-}
-
-.outliner-title h2 {
-  flex: 1;
-  margin: 0;
-}
-
-.outliner-title button {
-  padding: 0 0.375rem;
-  font-size: 0.75rem;
 }
 
 /* The title of a group of objects; clicking it folds the group. */
@@ -497,6 +519,14 @@ button.link {
 
 .canvas .corner {
   fill: var(--accent);
+}
+
+/* What the point being placed lines up with. */
+.canvas .guide {
+  stroke: #2e9e44;
+  stroke-width: 1px;
+  stroke-dasharray: 4 4;
+  pointer-events: none;
 }
 
 .canvas .preview-ok,
@@ -714,4 +744,29 @@ td {
 
 .card table {
   margin-bottom: 0.5rem;
+}
+
+/* ---- the settings window ---- */
+
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgb(0 0 0 / 40%);
+}
+
+.dialog {
+  width: min(24rem, 92vw);
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: Canvas;
+  box-shadow: 0 8px 28px rgb(0 0 0 / 35%);
+}
+
+.dialog select {
+  width: 11rem;
 }

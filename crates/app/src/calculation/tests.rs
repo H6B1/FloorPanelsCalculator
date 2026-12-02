@@ -11,7 +11,6 @@ fn the_starting_form_holds_the_default_settings() {
 fn loaded_settings_come_back_unchanged_from_the_form() {
     let settings = Settings {
         wall_gap_mm: 7.5,
-        currency: String::from("PLN"),
         ..Settings::default()
     };
 
@@ -70,4 +69,11 @@ fn numbers_are_shown_without_a_pointless_decimal_part() {
     assert_eq!(trimmed(34.5), "34.5");
     assert_eq!(trimmed(0.0), "0");
     assert_eq!(trimmed(1234.567), "1234.57");
+}
+
+#[test]
+fn numbers_can_be_shown_with_more_or_fewer_decimals() {
+    assert_eq!(trimmed_to(1.23456, 4), "1.2346");
+    assert_eq!(trimmed_to(1.5, 0), "2");
+    assert_eq!(trimmed_to(-0.0001, 2), "0");
 }

@@ -162,9 +162,28 @@ Agreed on 2 December 2026:
   deep as the wall. It is added to the floor on a side whose box is ticked. If both
   sides are ticked and are the same floor, panels run through the door. If they are
   different floors, the strip goes to side A and a note says so.
-- **Alignment:** a floor starts in its own corner (moved by a shift), or continues the
-  grid of another floor so rows and joints line up. Both need the same panel size and
-  pattern.
+- **Alignment:** a floor starts in its own corner (moved by a shift), or **continues
+  another floor**: it is then laid as if its regions belonged to that floor, with the
+  same panels, pattern and start corner and on the same grid, so rows and joints line up.
+  Its own panel, pattern and shift settings are not used, and are hidden. The existing
+  floor is followed, not moved.
 - Floors with the same product share packs; products with different prices or sizes are
   counted separately. The currency is one setting for the whole project.
 - Project file version 3.
+
+### Editor and settings (after R2)
+
+- **Settings window** (the gear in the top right corner): units of length (mm, cm, m, in)
+  and currency. They are kept in the browser, apart from the project, and are not part
+  of project files. Prices show the currency as information. Everything is still stored
+  in millimetres; the unit only changes what is shown and typed. Areas are always m².
+- **Start corner** of a floor: top left, top right, bottom left or bottom right, as seen
+  on the plan. Rows run away from it and later rows stack away from it. It is part of the
+  pattern, so a floor that continues another needs the same start corner.
+- **Angles** are never finer than 0.5°, whether snapped, shifted or typed.
+- **Aligning:** a new wall snaps to the directions of the walls already there, parallel
+  and at a right angle, and lines up with corners and wall ends; dashed green guides show
+  what it lines up with. A dragged inner wall lines up with other wall ends too.
+- **Shift** places precisely everywhere: corners, new corners, inner walls (new and
+  dragged), doors and windows, in steps of 1 mm instead of 10 mm.
+- Zoom buttons (plus, minus, focus) are in the bottom right corner of both drawings.

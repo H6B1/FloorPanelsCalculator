@@ -311,13 +311,22 @@ fn the_preview_matches_what_a_click_creates() {
 #[test]
 fn a_typed_distance_is_measured_from_the_closer_corner() {
     // A 4000 mm wall and a 900 mm door, 150 mm from a corner.
-    assert_eq!(offset_on_wall(4000.0, 700.0, 900.0, Some(150.0)), 150.0);
-    assert_eq!(offset_on_wall(4000.0, 3500.0, 900.0, Some(150.0)), 2950.0);
+    assert_eq!(
+        offset_on_wall(4000.0, 700.0, 900.0, Some(150.0), 10.0),
+        150.0
+    );
+    assert_eq!(
+        offset_on_wall(4000.0, 3500.0, 900.0, Some(150.0), 10.0),
+        2950.0
+    );
 }
 
 #[test]
 fn a_distance_too_large_for_the_wall_is_limited() {
-    assert_eq!(offset_on_wall(1000.0, 100.0, 900.0, Some(500.0)), 100.0);
+    assert_eq!(
+        offset_on_wall(1000.0, 100.0, 900.0, Some(500.0), 10.0),
+        100.0
+    );
 }
 
 // ----- selecting and dragging -----
@@ -638,4 +647,99 @@ fn a_new_floor_copies_the_panels_and_pattern_of_the_last_one() {
     let second = &editor.plan.floors()[1];
     assert_eq!(second.product.length_mm, 1200.0);
     assert_eq!(second.pattern.row_offsets_mm, [0.0, 400.0]);
+}
+
+// ----- precision, alignment and angles -----
+
+#[test]
+fn shift_places_a_door_to_the_millimetre() {
+    let mut editor = with_outline();
+    editor.set_tool(Tool::Opening(OpeningKind::Door));
+    let input = ToolInput {
+        precise: true,
+        ..ToolInput::default()
+    };
+
+    editor.click(Point::new(1234.0, 10.0), TOLERANCE, false, input);
+
+    // 1234 - 450 = 784, not rounded to 780.
+    assert_eq!(editor.plan.openings()[0].offset_mm, 784.0);
+}
+
+#[test]
+fn shift_places_a_corner_to_the_millimetre() {
+    let mut editor = with_outline();
+    editor.set_tool(Tool::AddPoint);
+    let input = ToolInput {
+        precise: true,
+        ..ToolInput::default()
+    };
+
+    editor.click(Point::new(1237.0, 10.0), TOLERANCE, false, input);
+
+    assert_eq!(editor.plan.outline()[1], Point::new(1237.0, 0.0));
+}
+
+#[test]
+fn shift_drags_an_inner_wall_to_the_millimetre() {
+    let mut editor = with_wall();
+    editor.tool = Tool::Select;
+    editor.begin_drag(Point::new(2000.0, 1500.0), TOLERANCE);
+
+    editor.drag_to(Point::new(2007.0, 1500.0), TOLERANCE, true);
+    editor.end_drag();
+
+    assert_eq!(editor.plan.inner_walls()[0].start.x, 2007.0);
+}
+
+#[test]
+fn a_dragged_inner_wall_lines_up_with_the_ends_of_another() {
+    let mut editor = with_wall();
+    editor.set_tool(Tool::Wall);
+    click(&mut editor, 500.0, 0.0);
+    click(&mut editor, 500.0, 3000.0);
+
+    // The second wall is dragged to 30 mm short of the first one's x.
+    editor.tool = Tool::Select;
+    editor.begin_drag(Point::new(2000.0, 1500.0), TOLERANCE);
+    editor.drag_to(Point::new(540.0, 1500.0), TOLERANCE, false);
+    editor.end_drag();
+
+    // It would have been at x = 540; it lines up with the other wall at 500.
+    assert_eq!(editor.plan.inner_walls()[0].start.x, 500.0);
+}
+
+#[test]
+fn a_new_inner_wall_is_parallel_to_one_that_is_there() {
+    let mut editor = with_outline();
+    // A wall at 30°.
+    editor.set_tool(Tool::Wall);
+    click(&mut editor, 0.0, 0.0);
+    let end = polar(Point::new(0.0, 0.0), 2_000.0, 30.0);
+    click(&mut editor, end.x, end.y);
+
+    // A second wall, drawn at 32° from another place.
+    editor.set_tool(Tool::Wall);
+    click(&mut editor, 0.0, 1_000.0);
+    let rough = polar(Point::new(0.0, 1_000.0), 2_000.0, 32.0);
+    click(&mut editor, rough.x, rough.y);
+
+    let wall = editor.plan.inner_walls()[1];
+    let angle = floor_core::Wall {
+        start: wall.start,
+        end: wall.end,
+    }
+    .angle_deg();
+    assert!((angle - 30.0).abs() < 0.5, "{angle}");
+}
+
+#[test]
+fn typed_angles_are_rounded_to_half_a_degree() {
+    let mut editor = EditorState::default();
+    editor.set_tool(Tool::Outline);
+
+    editor.add_wall(1000.0, 33.2);
+
+    let angle = super::super::snap::angle(editor.draft[0], editor.draft[1]);
+    assert!((angle - 33.0).abs() < 0.01);
 }

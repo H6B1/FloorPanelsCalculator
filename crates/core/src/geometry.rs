@@ -43,6 +43,26 @@ pub fn rotate(point: Point, degrees: f64) -> Point {
     Point::new(point.x * cos - point.y * sin, point.x * sin + point.y * cos).tidy()
 }
 
+/// Turning a shape over left to right and/or top to bottom. It makes the corner
+/// where panels are started the top left one, which is where laying always begins.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Mirror {
+    /// Swap left and right.
+    pub x: bool,
+    /// Swap top and bottom.
+    pub y: bool,
+}
+
+impl Mirror {
+    /// The mirrored point (mirrored around (0, 0)).
+    pub fn apply(self, point: Point) -> Point {
+        Point::new(
+            if self.x { -point.x } else { point.x } + 0.0,
+            if self.y { -point.y } else { point.y } + 0.0,
+        )
+    }
+}
+
 /// Shortest distance from `point` to the line segment between `a` and `b`.
 pub fn distance_to_segment(point: Point, a: Point, b: Point) -> f64 {
     let (dx, dy) = (b.x - a.x, b.y - a.y);

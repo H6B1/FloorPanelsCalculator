@@ -13,6 +13,7 @@ leptos = { version = "0.8", features = ["csr"] }
 web-sys = { version = "0.3.107", features = ["Element", "DomRect", "PointerEvent", "WheelEvent", "MouseEvent", "Window", "Storage", "File", "FileList", "Blob", "HtmlInputElement"] }
 js-sys = "0.3.107"
 wasm-bindgen-futures = "0.4.80"
+serde_json = "1.0.154"
 
 [lints]
 workspace = true

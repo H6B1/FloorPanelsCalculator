@@ -2,13 +2,16 @@
 
 Work out how many click panels a floor needs.
 
-**Status:** milestone R2 of the surface redesign (see [docs/surfaces.md](docs/surfaces.md)).
+**Status:** milestone R2 of the surface redesign, plus editor and settings fixes (see [docs/surfaces.md](docs/surfaces.md)).
 
 1. **Floor plan:** an outline whose corners can be added and removed, inner walls with
    thickness, doors and windows, and **floors**. Objects are listed on the left and their
    variables are edited on the right.
 2. **Panels and price:** the rules (wall gap, spare, currency) and the results: packs and
    price per product, panels per floor, and the laid floor, which can be moved and zoomed.
+
+The gear button opens the settings: units of length and currency, kept in the browser.
+Hold **Shift** for precise placement, press **Escape** or right click to cancel.
 
 A floor covers one or more regions (areas enclosed by walls) with one product in one
 pattern. A door can let the floor continue through it, and a floor can continue the

@@ -9,6 +9,8 @@ use leptos::web_sys::HtmlInputElement;
 use crate::calculation::FormValues;
 use crate::panels::{Form, Panels};
 use crate::plan_editor::{EditorState, PlanEditor, ViewBox};
+use crate::preferences::Prefs;
+use crate::settings_dialog::SettingsDialog;
 use crate::storage::{self, Stored};
 
 /// The screens that can be chosen at the top.
@@ -33,6 +35,13 @@ pub fn App() -> impl IntoView {
     // that reads it updates.
     let screen = RwSignal::new(Screen::Plan);
     let notice = RwSignal::new(None::<String>);
+    let settings_open = RwSignal::new(false);
+
+    // What the person chose (units, currency) is kept in the browser, apart from
+    // the project, and shared with every part of the page.
+    let preferences = Prefs::new(storage::load_preferences());
+    provide_context(preferences);
+    Effect::new(move |_| storage::save_preferences(&preferences.values()));
 
     // Continue where the user stopped last time.
     let (start, problem) = match storage::load() {
@@ -135,9 +144,18 @@ pub fn App() -> impl IntoView {
                 <a class="button" download="floor-project.json" href=move || project.with(storage::download_url)>
                     "Save to file"
                 </a>
+                <button
+                    type="button"
+                    aria-label="Settings"
+                    title="Settings"
+                    on:click=move |_| settings_open.set(true)
+                >
+                    "⚙"
+                </button>
             </div>
             <p class="error" aria-live="polite">{move || notice.get()}</p>
         </header>
+        <SettingsDialog open=settings_open />
         // Both screens stay on the page and one is hidden, so that nothing
         // typed or drawn is lost when switching.
         <main>

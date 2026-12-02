@@ -4,11 +4,15 @@
 //! added here later.
 
 use floor_core::Project;
+
+use crate::preferences::Preferences;
 use leptos::web_sys;
 use wasm_bindgen_futures::JsFuture;
 
 /// Name under which the browser keeps the current project.
 const KEY: &str = "floor-panels-calculator.project";
+/// Name under which the browser keeps the choices of the person.
+const PREFERENCES_KEY: &str = "floor-panels-calculator.preferences";
 /// A stored project that could not be read is moved aside under this name.
 const BACKUP_KEY: &str = "floor-panels-calculator.unreadable";
 /// Project files are small; anything bigger was chosen by mistake.
@@ -49,6 +53,20 @@ pub fn load() -> Stored {
                 "The saved project could not be loaded. {error}{note}"
             ))
         }
+    }
+}
+
+/// Reads the choices of the person: units and currency.
+pub fn load_preferences() -> Preferences {
+    browser_storage()
+        .and_then(|storage| storage.get_item(PREFERENCES_KEY).ok().flatten())
+        .map_or_else(Preferences::default, |text| Preferences::from_json(&text))
+}
+
+/// Keeps the choices of the person. A browser that does not allow it just forgets.
+pub fn save_preferences(preferences: &Preferences) {
+    if let Some(storage) = browser_storage() {
+        let _ = storage.set_item(PREFERENCES_KEY, &preferences.to_json());
     }
 }
 

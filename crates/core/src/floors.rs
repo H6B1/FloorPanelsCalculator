@@ -13,9 +13,9 @@ pub enum Alignment {
     /// In its own corner, moved by the floor's shift.
     #[default]
     Own,
-    /// On the grid of another floor (given by its number), so that rows and joints
-    /// continue from that floor into this one. Both floors need the same product
-    /// and pattern.
+    /// As if part of another floor (given by its number): the same panels, pattern
+    /// and start corner, and the same grid, so that rows and joints continue from
+    /// that floor into this one. The settings of this floor itself are not used.
     Continue(usize),
 }
 

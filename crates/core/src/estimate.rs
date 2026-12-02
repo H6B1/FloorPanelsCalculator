@@ -8,7 +8,7 @@ use geo::{MultiPolygon, Polygon, unary_union};
 use crate::area::Area;
 use crate::doorways::doorway;
 use crate::floors::Alignment;
-use crate::geometry::Point;
+use crate::geometry::{Mirror, Point};
 use crate::layout::{Layout, LayoutError, MAX_PANELS, Warning, lay_straight, natural_origin};
 use crate::panel::PanelSpec;
 use crate::pattern::StraightPattern;
@@ -24,6 +24,9 @@ pub struct FloorEstimate {
     pub name: String,
     /// Direction of the rows. The layout is turned by minus this angle.
     pub direction_deg: f64,
+    /// How the floor was turned over after that. To draw the layout on the plan,
+    /// undo the mirror first, then turn by the row direction.
+    pub mirror: Mirror,
     /// The panels, in pattern coordinates (see [`Area`]). Empty if the floor
     /// covers no region.
     pub layout: Layout,
@@ -121,8 +124,9 @@ struct Prepared {
 ///
 /// - A floor covers the regions that it was given, plus the strip under every
 ///   door whose floor side points to it.
-/// - A floor that continues another one is laid on the grid of that floor, so rows
-///   and joints line up.
+/// - A floor that continues another one is laid as if it were part of that floor:
+///   same panels, pattern and start corner, and the same grid, so rows and joints
+///   line up.
 /// - Everything is counted as new panels; reuse comes later.
 pub fn estimate(plan: &Plan, settings: &Settings) -> Result<Estimate, EstimateError> {
     let found = regions(plan);
@@ -185,26 +189,38 @@ pub fn estimate(plan: &Plan, settings: &Settings) -> Result<Estimate, EstimateEr
         }
     }
 
+    // A floor that continues another one is laid as if its regions belonged to
+    // that floor: it takes over the panels, the pattern and the start corner, and
+    // lines up with its grid. The floor at the end of the chain gives them.
+    let base_of = |index: usize| {
+        let mut base = index;
+        while let Alignment::Continue(other) = floors[base].alignment {
+            base = other;
+        }
+        base
+    };
+
     // Product, pattern and area of every floor.
     let mut prepared = Vec::new();
     for (index, floor) in floors.iter().enumerate() {
+        let source = &floors[base_of(index)];
         let problem = |reason: String| EstimateError::Floor {
             name: floor.name.clone(),
             reason,
         };
-        if let Some(price) = floor.product.price
+        if let Some(price) = source.product.price
             && !not_negative(price.amount)
         {
             return Err(problem(String::from("The price must be zero or more.")));
         }
         let spec = PanelSpec::new(
-            floor.product.length_mm,
-            floor.product.width_mm,
-            floor.product.panels_per_pack,
+            source.product.length_mm,
+            source.product.width_mm,
+            source.product.panels_per_pack,
         )
         .map_err(|error| problem(error.to_string()))?;
-        let offsets = &floor.pattern.row_offsets_mm;
-        let pattern = match floor.pattern.offset_mode {
+        let offsets = &source.pattern.row_offsets_mm;
+        let pattern = match source.pattern.offset_mode {
             OffsetMode::FromPreviousRow => StraightPattern::from_steps(offsets),
             OffsetMode::FromFirstRow => StraightPattern::new(offsets.clone()),
         }
@@ -232,7 +248,11 @@ pub fn estimate(plan: &Plan, settings: &Settings) -> Result<Estimate, EstimateEr
                 Area::from_shape(
                     &shape,
                     settings.wall_gap_mm,
-                    floor.pattern.row_direction_deg,
+                    source.pattern.row_direction_deg,
+                    source
+                        .pattern
+                        .start_corner
+                        .mirror(source.pattern.row_direction_deg),
                 )
                 .map_err(|error| problem(error.to_string()))?,
             )
@@ -244,27 +264,11 @@ pub fn estimate(plan: &Plan, settings: &Settings) -> Result<Estimate, EstimateEr
         });
     }
 
-    // Where the pattern of each floor starts. A floor that continues another one
-    // takes the start of the floor at the end of the chain.
+    // Where the pattern of each floor starts: the start of the floor at the end of
+    // the chain of floors that continue each other.
     let mut origins = Vec::new();
-    for (index, floor) in floors.iter().enumerate() {
-        let mut base = index;
-        while let Alignment::Continue(other) = floors[base].alignment {
-            let (a, b) = (&floors[index], &floors[other]);
-            if a.product.length_mm != b.product.length_mm
-                || a.product.width_mm != b.product.width_mm
-                || a.pattern != b.pattern
-            {
-                return Err(EstimateError::Floor {
-                    name: floor.name.clone(),
-                    reason: format!(
-                        "It continues {}, so it needs the same panel size and pattern.",
-                        b.name
-                    ),
-                });
-            }
-            base = other;
-        }
+    for index in 0..floors.len() {
+        let base = base_of(index);
         // A floor without an area has no start; the floor itself decides then.
         let start_of = |i: usize| {
             prepared[i]
@@ -297,10 +301,11 @@ pub fn estimate(plan: &Plan, settings: &Settings) -> Result<Estimate, EstimateEr
             return Err(EstimateError::Layout(LayoutError::TooManyPanels));
         }
         // Floors with the same product share packs.
-        let group = match products.iter().position(|(p, _)| *p == floor.product) {
+        let source = &floors[base_of(index)];
+        let group = match products.iter().position(|(p, _)| *p == source.product) {
             Some(group) => group,
             None => {
-                products.push((floor.product, Vec::new()));
+                products.push((source.product, Vec::new()));
                 products.len() - 1
             }
         };
@@ -308,7 +313,11 @@ pub fn estimate(plan: &Plan, settings: &Settings) -> Result<Estimate, EstimateEr
 
         estimates.push(FloorEstimate {
             name: floor.name.clone(),
-            direction_deg: floor.pattern.row_direction_deg,
+            direction_deg: source.pattern.row_direction_deg,
+            mirror: source
+                .pattern
+                .start_corner
+                .mirror(source.pattern.row_direction_deg),
             warnings: layout.warnings(settings.min_piece_mm, settings.min_row_width_mm),
             area_m2: prep.area.as_ref().map_or(0.0, |a| a.area_mm2()) / 1_000_000.0,
             layout,

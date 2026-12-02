@@ -43,7 +43,7 @@ fn project() -> Project {
     Project {
         plan,
         settings: Settings {
-            currency: String::from("PLN"),
+            wall_gap_mm: 7.5,
             ..Settings::default()
         },
     }

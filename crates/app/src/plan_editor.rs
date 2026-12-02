@@ -20,6 +20,7 @@ use floor_core::OpeningKind;
 use leptos::prelude::*;
 
 use crate::calculation::number;
+use crate::zoom_buttons::ZoomButtons;
 use canvas::Canvas;
 use outliner::Outliner;
 use properties::Properties;
@@ -51,6 +52,8 @@ pub fn PlanEditor(editor: RwSignal<EditorState>, view_box: RwSignal<ViewBox>) ->
             opening_width: number("Width", &width).ok()?,
             from_corner,
             thickness: number("Thickness", &thickness.get()).ok()?,
+            // The canvas fills this in from the Shift key.
+            precise: false,
         })
     });
 
@@ -85,7 +88,7 @@ pub fn PlanEditor(editor: RwSignal<EditorState>, view_box: RwSignal<ViewBox>) ->
     });
 
     let zoom = move |factor: f64| view_box.update(|v| v.zoom(factor, v.centre()));
-    let fit = move |_| {
+    let fit = move |()| {
         let points = editor.with_untracked(|e| {
             let mut points = e.snap_points();
             points.extend(e.draft.iter().copied());
@@ -120,9 +123,6 @@ pub fn PlanEditor(editor: RwSignal<EditorState>, view_box: RwSignal<ViewBox>) ->
                     "Redo"
                 </button>
                 <span class="gap"></span>
-                <button type="button" on:click=move |_| zoom(0.8)>"Zoom in"</button>
-                <button type="button" on:click=move |_| zoom(1.25)>"Zoom out"</button>
-                <button type="button" on:click=fit>"Show all"</button>
                 <span class="message error" aria-live="polite">
                     {move || editor.with(|e| e.message.clone())}
                 </span>
@@ -132,6 +132,7 @@ pub fn PlanEditor(editor: RwSignal<EditorState>, view_box: RwSignal<ViewBox>) ->
             </aside>
             <div class="canvas-area">
                 <Canvas editor view_box tool_input />
+                <ZoomButtons zoom=Callback::new(zoom) focus=Callback::new(fit) />
             </div>
             <aside class="properties">
                 <Properties editor door_width window_width from_corner thickness />

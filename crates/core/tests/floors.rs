@@ -39,6 +39,7 @@ fn floor(name: &str) -> Floor {
         row_offsets_mm: vec![0.0],
         offset_mode: floor_core::OffsetMode::FromFirstRow,
         row_direction_deg: 0.0,
+        start_corner: floor_core::StartCorner::TopLeft,
     };
     floor
 }
@@ -303,19 +304,54 @@ fn a_floor_can_continue_the_grid_of_another() {
 }
 
 #[test]
-fn continuing_needs_the_same_panel_size_and_pattern() {
+fn a_continuing_floor_takes_over_the_panels_pattern_and_start_corner() {
     let mut plan = with_floors();
+    let mut left = staggered(plan.floors()[0].clone());
+    left.pattern.start_corner = floor_core::StartCorner::TopRight;
+    left.product.length_mm = 1200.0;
+    plan.set_floor(0, left).unwrap();
+    // The right floor says something different, but it continues the left one.
     let mut right = plan.floors()[1].clone();
     right.alignment = Alignment::Continue(0);
     right.pattern.row_offsets_mm = vec![0.0, 123.0];
+    right.product.length_mm = 500.0;
     plan.set_floor(1, right).unwrap();
 
-    let error = estimate(&plan, &Settings::default()).unwrap_err();
+    let result = run(&plan);
 
-    assert!(
-        error.to_string().contains("same panel size and pattern"),
-        "{error}"
+    assert_eq!(result.floors[1].mirror, result.floors[0].mirror);
+    assert_eq!(
+        result.floors[1].direction_deg,
+        result.floors[0].direction_deg
     );
+    // The same product, so one product and shared packs.
+    assert_eq!(result.products.len(), 1);
+    // Panels of 1200 mm, not of 500 mm: the right floor, 1940 mm wide, needs
+    // 2 panels per row.
+    let per_row = |row: i64| xs(&result, 1, row).len();
+    assert!(per_row(0) <= 3, "{}", per_row(0));
+}
+
+#[test]
+fn two_regions_continued_from_each_other_behave_like_one_floor() {
+    // When the floor that is followed starts at the corner where a merged floor
+    // would start (here the top left of the left region), the two give the same
+    // result. In general the continuing floor follows the grid of the existing
+    // floor, which is the point: the existing floor is not moved.
+    // One floor over both regions, on one grid...
+    let mut merged = with_floors();
+    merged.assign_region(1, Some(0)).unwrap();
+    // ...and two floors where the second continues the first.
+    let mut continued = with_floors();
+    let mut right = continued.floors()[1].clone();
+    right.alignment = Alignment::Continue(0);
+    continued.set_floor(1, right).unwrap();
+
+    let (merged, continued) = (run(&merged), run(&continued));
+
+    assert_eq!(continued.panels, merged.panels);
+    assert_eq!(continued.cut_panels, merged.cut_panels);
+    assert_eq!(continued.packs, merged.packs);
 }
 
 #[test]

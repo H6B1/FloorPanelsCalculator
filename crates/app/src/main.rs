@@ -9,15 +9,22 @@
 //! - `calculation`: turns the typed text into engine settings.
 //! - `preview`: the drawing of the calculated floor.
 //! - `storage`: saving in the browser and in files.
+//! - `units`, `preferences`: what the person chose: units and currency.
+//! - `settings_dialog`: where they are changed.
 //! - `field`: a shared input.
+//! - `zoom_buttons`: plus, minus and focus for the drawings.
 
 mod app;
 mod calculation;
 mod field;
 mod panels;
 mod plan_editor;
+mod preferences;
 mod preview;
+mod settings_dialog;
 mod storage;
+mod units;
+mod zoom_buttons;
 
 use app::App;
 

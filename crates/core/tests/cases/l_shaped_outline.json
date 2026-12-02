@@ -65,8 +65,7 @@
       "wall_gap_mm": 5,
       "spare_percent": 0,
       "min_piece_mm": 300,
-      "min_row_width_mm": 50,
-      "currency": "EUR"
+      "min_row_width_mm": 50
     }
   },
   "expected": {

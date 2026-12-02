@@ -4,6 +4,7 @@ use floor_core::{OpeningKind, WallRef, regions};
 use leptos::prelude::*;
 
 use super::state::{EditorState, Item};
+use crate::preferences::prefs;
 
 /// One row of the list.
 fn row(
@@ -42,7 +43,9 @@ fn group_title(open: RwSignal<bool>, title: &'static str, count: usize) -> impl 
 #[component]
 pub fn Outliner(editor: RwSignal<EditorState>) -> impl IntoView {
     // Rebuilt when the plan or the selection changes.
-    let shown = Memo::new(move |_| editor.with(|e| (e.plan.clone(), e.selection)));
+    let units = prefs().units;
+    // The unit is part of the value, so that the list is rebuilt when it changes.
+    let shown = Memo::new(move |_| editor.with(|e| (e.plan.clone(), e.selection, units.get())));
     // Which groups are open. Kept here, so folding survives the rebuilds above.
     let outline_open = RwSignal::new(true);
     let walls_open = RwSignal::new(true);
@@ -50,34 +53,24 @@ pub fn Outliner(editor: RwSignal<EditorState>) -> impl IntoView {
     let windows_open = RwSignal::new(true);
     let regions_open = RwSignal::new(true);
     let floors_open = RwSignal::new(true);
-    let all = [
-        outline_open,
-        walls_open,
-        doors_open,
-        windows_open,
-        regions_open,
-        floors_open,
-    ];
 
     view! {
-        <div class="outliner-title">
-            <h2>"Objects"</h2>
-            <button type="button" on:click=move |_| all.iter().for_each(|open| open.set(false))>
-                "Fold all"
-            </button>
-            <button type="button" on:click=move |_| all.iter().for_each(|open| open.set(true))>
-                "Unfold all"
-            </button>
-        </div>
+        <h2>"Objects"</h2>
         {move || {
-            let (plan, selected) = shown.get();
+            let (plan, selected, _) = shown.get();
+            let units = units.get_untracked();
             if plan.outline().is_empty() {
                 return view! { <p class="hint">"Nothing yet. Draw the outline first."</p> }.into_any();
             }
             let corners = (0..plan.outline().len())
                 .map(|index| {
                     let p = plan.outline()[index];
-                    let text = format!("Corner {} ({:.0}, {:.0})", index + 1, p.x, p.y);
+                    let text = format!(
+                        "Corner {} ({}, {})",
+                        index + 1,
+                        units.field(p.x),
+                        units.field(p.y)
+                    );
                     row(editor, Item::Corner(index), text, selected)
                 })
                 .collect_view();
@@ -87,10 +80,10 @@ pub fn Outliner(editor: RwSignal<EditorState>) -> impl IntoView {
                 .enumerate()
                 .map(|(index, wall)| {
                     let text = format!(
-                        "Wall {} · {:.0} mm · {:.0} thick",
+                        "Wall {} · {} · {} thick",
                         index + 1,
-                        wall.start.distance(wall.end),
-                        wall.thickness_mm,
+                        units.short(wall.start.distance(wall.end)),
+                        units.short(wall.thickness_mm),
                     );
                     row(editor, Item::Wall(WallRef::Inner(index)), text, selected)
                 })

@@ -23,3 +23,15 @@ fn the_arc_turns_from_the_open_leaf_back_to_the_wall() {
         "M 0 0 L 0 -900 A 900 900 0 0 1 900 0"
     );
 }
+
+#[test]
+fn a_layout_is_mirrored_before_it_is_turned() {
+    assert_eq!(
+        floor_transform(0.0, Mirror::default()),
+        "rotate(0) scale(1 1)"
+    );
+    assert_eq!(
+        floor_transform(90.0, Mirror { x: true, y: false }),
+        "rotate(90) scale(-1 1)"
+    );
+}

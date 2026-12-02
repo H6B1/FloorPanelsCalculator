@@ -31,7 +31,7 @@ pub use area::{Area, AreaError};
 pub use doorways::{Doorway, doorway};
 pub use estimate::{Estimate, EstimateError, FloorEstimate, ProductEstimate, estimate};
 pub use floors::{Alignment, Floor};
-pub use geometry::{Point, Rect, distance_to_segment, rotate, segments_touch};
+pub use geometry::{Mirror, Point, Rect, distance_to_segment, rotate, segments_touch};
 pub use layout::{
     Layout, LayoutError, MAX_PANELS, Piece, PlacedPanel, Warning, lay_straight, natural_origin,
 };
@@ -43,5 +43,5 @@ pub use plan::{
 };
 pub use project::{PROJECT_VERSION, Project, ProjectError};
 pub use regions::{Region, regions};
-pub use settings::{OffsetMode, PatternSpec, Price, PriceUnit, Product, Settings};
+pub use settings::{OffsetMode, PatternSpec, Price, PriceUnit, Product, Settings, StartCorner};
 pub use summary::{Summary, SummaryError};

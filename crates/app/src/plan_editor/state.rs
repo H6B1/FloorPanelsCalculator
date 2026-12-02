@@ -8,7 +8,7 @@ use floor_core::{
     Point, WallRef, distance_to_segment, regions,
 };
 
-use super::snap::{polar, snap};
+use super::snap::{align_shift, directions_of, polar, round_angle, snap, snap_with};
 
 /// What a click on the plan does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,6 +80,8 @@ pub struct ToolInput {
     pub from_corner: Option<f64>,
     /// Thickness of a new inner wall.
     pub thickness: f64,
+    /// Precise placement (the Shift key): rounds to a millimetre, not to ten.
+    pub precise: bool,
 }
 
 impl Default for ToolInput {
@@ -88,6 +90,7 @@ impl Default for ToolInput {
             opening_width: 900.0,
             from_corner: None,
             thickness: DEFAULT_THICKNESS_MM,
+            precise: false,
         }
     }
 }
@@ -106,20 +109,21 @@ struct Drag {
 /// Where an opening of `width` goes when the mouse is `along` millimetres from
 /// the start of a wall. Returns the distance from the start of the wall.
 ///
-/// The distance to the **closer** end is the one that is rounded to 10 mm, or set
+/// The distance to the **closer** end is the one that is rounded to `step`, or set
 /// to `from_corner`.
 pub(super) fn offset_on_wall(
     wall_length: f64,
     along: f64,
     width: f64,
     from_corner: Option<f64>,
+    step: f64,
 ) -> f64 {
     let free = (wall_length - width).max(0.0);
     let near_start = along <= wall_length / 2.0;
     let wanted = along - width / 2.0;
     let from_near = if near_start { wanted } else { free - wanted };
     let from_near = from_corner
-        .unwrap_or_else(|| (from_near / 10.0).round() * 10.0)
+        .unwrap_or_else(|| (from_near / step).round() * step)
         .clamp(0.0, free);
     if near_start {
         from_near
@@ -273,7 +277,8 @@ impl EditorState {
         match self.tool {
             Tool::Select => {}
             Tool::Outline => {
-                let point = snap(raw, &self.draft, &[], tolerance, free);
+                let directions = directions_of(&self.draft);
+                let point = snap_with(raw, &self.draft, &[], &directions, tolerance, free);
                 if self.draft.len() >= 3 && point == self.draft[0] {
                     self.close_outline();
                 } else {
@@ -281,7 +286,7 @@ impl EditorState {
                 }
             }
             Tool::Wall => self.click_wall(raw, tolerance, free, input),
-            Tool::AddPoint => self.click_add_point(raw, tolerance),
+            Tool::AddPoint => self.click_add_point(raw, tolerance, input.precise),
             Tool::Opening(kind) => self.place_opening(kind, raw, tolerance, input),
         }
     }
@@ -305,7 +310,29 @@ impl EditorState {
         {
             return wall.point_at(hit.along_mm).tidy();
         }
-        snap(raw, &self.draft, &[], tolerance, false)
+        // Walls that are there, and the drawing so far, give directions to line up with.
+        let mut directions: Vec<f64> = self
+            .plan
+            .walls()
+            .map(|(_, wall)| wall.angle_deg())
+            .collect();
+        directions.extend(directions_of(&self.draft));
+        snap_with(
+            raw,
+            &self.draft,
+            &self.snap_points(),
+            &directions,
+            tolerance,
+            false,
+        )
+    }
+
+    /// What the drawing tools line up with: the corners and wall ends, and the
+    /// points drawn so far.
+    pub fn anchors(&self) -> Vec<Point> {
+        let mut anchors = self.snap_points();
+        anchors.extend(self.draft.iter().copied());
+        anchors
     }
 
     fn click_wall(&mut self, raw: Point, tolerance: f64, free: bool, input: ToolInput) {
@@ -330,7 +357,7 @@ impl EditorState {
         }
     }
 
-    fn click_add_point(&mut self, raw: Point, tolerance: f64) {
+    fn click_add_point(&mut self, raw: Point, tolerance: f64, precise: bool) {
         let hit = self
             .plan
             .nearest_wall(raw, tolerance * 2.0)
@@ -342,7 +369,8 @@ impl EditorState {
             self.message = Some(String::from("Click on a wall of the outline."));
             return;
         };
-        let along = (along / 10.0).round() * 10.0;
+        let step = if precise { 1.0 } else { 10.0 };
+        let along = (along / step).round() * step;
         let mut added = None;
         if self.edit(|plan| {
             added = Some(plan.insert_corner(wall, along)?);
@@ -365,7 +393,7 @@ impl EditorState {
             self.draft.push(Point::new(0.0, 0.0));
         }
         let last = self.draft[self.draft.len() - 1];
-        let next = polar(last, length, degrees);
+        let next = polar(last, length, round_angle(degrees));
         // A wall that returns to the start (within 1 mm) closes the outline.
         if self.draft.len() >= 3 && next.distance(self.draft[0]) <= 1.0 {
             self.close_outline();
@@ -418,6 +446,7 @@ impl EditorState {
                 hit.along_mm,
                 input.opening_width,
                 input.from_corner,
+                if input.precise { 1.0 } else { 10.0 },
             ),
             width_mm: input.opening_width,
             flip_hinge: false,
@@ -554,10 +583,25 @@ impl EditorState {
                 let wall = drag.before.inner_walls()[index];
                 let step = if free { 1.0 } else { 10.0 };
                 let snapped = |value: f64| (value / step).round() * step;
-                let (dx, dy) = (
+                let (mut dx, mut dy) = (
                     snapped(point.x - drag.grabbed_at.x),
                     snapped(point.y - drag.grabbed_at.y),
                 );
+                if !free {
+                    // The ends line up with other corners and wall ends, if close.
+                    let others: Vec<Point> = self
+                        .snap_points_of(&drag.before)
+                        .into_iter()
+                        .filter(|&p| p != wall.start && p != wall.end)
+                        .collect();
+                    let moved = [
+                        Point::new(wall.start.x + dx, wall.start.y + dy),
+                        Point::new(wall.end.x + dx, wall.end.y + dy),
+                    ];
+                    let (ax, ay) = align_shift(&moved, &others, tolerance);
+                    dx += ax;
+                    dy += ay;
+                }
                 let shift = |p: Point| Point::new(p.x + dx, p.y + dy);
                 plan.set_inner_wall(
                     index,
@@ -579,7 +623,13 @@ impl EditorState {
                 };
                 let moved = Opening {
                     host: hit.host,
-                    offset_mm: offset_on_wall(wall.length(), hit.along_mm, old.width_mm, None),
+                    offset_mm: offset_on_wall(
+                        wall.length(),
+                        hit.along_mm,
+                        old.width_mm,
+                        None,
+                        if free { 1.0 } else { 10.0 },
+                    ),
                     ..old
                 };
                 plan.set_opening(index, moved)

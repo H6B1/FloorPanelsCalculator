@@ -4,11 +4,6 @@
 
 use floor_core::Settings;
 
-/// Currencies offered in the list. Amounts are never converted.
-pub const CURRENCIES: [&str; 9] = [
-    "EUR", "PLN", "USD", "GBP", "CHF", "CZK", "DKK", "NOK", "SEK",
-];
-
 /// The rules form exactly as typed. Everything is text until it has been
 /// checked.
 #[derive(Debug, Clone, PartialEq)]
@@ -17,7 +12,6 @@ pub struct FormValues {
     pub spare_percent: String,
     pub min_piece: String,
     pub min_row_width: String,
-    pub currency: String,
 }
 
 impl Default for FormValues {
@@ -34,7 +28,6 @@ impl FormValues {
             spare_percent: settings.spare_percent.to_string(),
             min_piece: settings.min_piece_mm.to_string(),
             min_row_width: settings.min_row_width_mm.to_string(),
-            currency: settings.currency.clone(),
         }
     }
 
@@ -50,7 +43,6 @@ impl FormValues {
             spare_percent: number("Spare", &self.spare_percent)?,
             min_piece_mm: number("Minimum end piece", &self.min_piece)?,
             min_row_width_mm: number("Minimum row width", &self.min_row_width)?,
-            currency: self.currency.clone(),
         })
     }
 }
@@ -86,8 +78,23 @@ pub fn number_list(name: &str, text: &str) -> Result<Vec<f64>, String> {
 
 /// A number without a pointless ".00", for showing in a field.
 pub fn trimmed(value: f64) -> String {
-    let text = format!("{value:.2}");
-    text.trim_end_matches('0').trim_end_matches('.').to_string()
+    trimmed_to(value, 2)
+}
+
+/// A number with at most `decimals` decimals, without trailing zeros.
+pub fn trimmed_to(value: f64, decimals: usize) -> String {
+    // Adding 0.0 turns "-0" into "0".
+    let text = format!("{:.decimals$}", value + 0.0);
+    let text = if text.contains('.') {
+        text.trim_end_matches('0').trim_end_matches('.').to_string()
+    } else {
+        text
+    };
+    if text == "-0" {
+        String::from("0")
+    } else {
+        text
+    }
 }
 
 // Tests are in `calculation/tests.rs`.

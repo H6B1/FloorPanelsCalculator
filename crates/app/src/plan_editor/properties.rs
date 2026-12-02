@@ -3,14 +3,15 @@
 
 use floor_core::{
     Alignment, Floor, InnerWall, OffsetMode, Opening, OpeningKind, Plan, PlanError, Point, Price,
-    PriceUnit, WallRef, regions,
+    PriceUnit, StartCorner, WallRef, regions,
 };
 use leptos::prelude::*;
 
-use super::snap::polar;
+use super::snap::{polar, round_angle};
 use super::state::{EditorState, Item, Tool};
 use crate::calculation::{number, number_list, trimmed, whole_number};
-use crate::field::Field;
+use crate::field::{Field, LengthField};
+use crate::preferences::prefs;
 
 /// Changes the plan; a refused change shows its reason.
 fn edit(editor: RwSignal<EditorState>, change: impl FnOnce(&mut Plan) -> Result<(), PlanError>) {
@@ -31,36 +32,52 @@ where
     F: Fn(&mut Plan, f64) -> Result<(), PlanError> + 'static,
 {
     let name = title.clone();
+    // "mm" in a call means a length, shown in the unit the person chose.
+    let length = unit == "mm";
+    let shown_unit = if length {
+        prefs().units.get_untracked().label()
+    } else {
+        unit
+    };
     view! {
         <label>
             <span>{title}</span>
-            {coord_input(editor, name, value, apply)}
-            <span class="unit">{unit}</span>
+            {coord_input(editor, name, value, length, apply)}
+            <span class="unit">{shown_unit}</span>
         </label>
     }
 }
 
-/// Only the input of [`value_input`], for tables.
+/// Only the input of [`value_input`], for tables. `length` says whether the value
+/// is a length (in millimetres), which is shown and typed in the chosen unit.
 fn coord_input<F>(
     editor: RwSignal<EditorState>,
     name: String,
     value: f64,
+    length: bool,
     apply: F,
 ) -> impl IntoView
 where
     F: Fn(&mut Plan, f64) -> Result<(), PlanError> + 'static,
 {
+    let units = prefs().units.get_untracked();
+    let shown = if length {
+        units.field(value)
+    } else {
+        trimmed(value)
+    };
     view! {
         <input
             type="text"
             inputmode="decimal"
             aria-label=name.clone()
-            prop:value=trimmed(value)
+            prop:value=shown
             on:change=move |event| {
                 let text = event_target_value(&event);
                 editor
                     .update(|e| match number(&name, &text) {
                         Ok(typed) => {
+                            let typed = if length { units.to_mm(typed) } else { typed };
                             e.edit(|plan| apply(plan, typed));
                         }
                         Err(message) => e.message = Some(message),
@@ -118,12 +135,26 @@ pub fn Properties(
     thickness: RwSignal<String>,
 ) -> impl IntoView {
     // Rebuilt when the tool, the selection or the plan changes.
-    let shown = Memo::new(move |_| editor.with(|e| (e.tool, e.selection, e.plan.clone())));
+    let units = prefs().units;
+    let currency = prefs().currency;
+    // The unit and the currency are part of the value, so that the panel is rebuilt
+    // when they change: a memo only notifies when its value is different.
+    let shown = Memo::new(move |_| {
+        editor.with(|e| {
+            (
+                e.tool,
+                e.selection,
+                e.plan.clone(),
+                units.get(),
+                currency.get(),
+            )
+        })
+    });
 
     view! {
         <h2>"Properties"</h2>
         {move || {
-            let (tool, selection, plan) = shown.get();
+            let (tool, selection, plan, _, _) = shown.get();
             if tool != Tool::Select {
                 return tool_options(editor, tool, door_width, window_width, from_corner, thickness)
                     .into_any();
@@ -170,7 +201,7 @@ fn tool_options(
         Tool::Wall => view! {
             <fieldset>
                 <legend>"Inner wall"</legend>
-                <Field label="Thickness" value=thickness unit="mm" />
+                <LengthField label="Thickness" value=thickness />
                 <small>
                     "Click the start and the end. Ends snap to walls and corners; "
                     "hold Shift to place them freely. Right click cancels."
@@ -197,8 +228,8 @@ fn tool_options(
             view! {
                 <fieldset>
                     <legend>{legend}</legend>
-                    <Field label="Width" value=width unit="mm" />
-                    <Field label="From closest corner" value=from_corner unit="mm" />
+                    <LengthField label="Width" value=width />
+                    <LengthField label="From closest corner" value=from_corner />
                     <small>
                         "Point at a wall to see the preview, then click. "
                         "Leave the distance empty to follow the mouse."
@@ -238,7 +269,7 @@ fn outline_tool(editor: RwSignal<EditorState>) -> impl IntoView {
                     "Or type each wall. Hold Shift to draw without snapping. "
                     "Right click or Escape cancels."
                 </small>
-                <Field label="Length" value=length unit="mm" />
+                <LengthField label="Length" value=length />
                 <Field label="Angle" value=degrees unit="°" />
                 <small>"0 is right, 90 down, 180 left, 270 up."</small>
                 <div class="buttons">
@@ -284,12 +315,14 @@ fn outline_properties(editor: RwSignal<EditorState>, plan: &Plan) -> impl IntoVi
                         editor,
                         format!("{name} x"),
                         p.x,
+ true,
                         move |plan, x| plan.move_corner(index, Point::new(x, p.y)),
                     )}
                     {coord_input(
                         editor,
                         format!("{name} y"),
                         p.y,
+ true,
                         move |plan, y| plan.move_corner(index, Point::new(p.x, y)),
                     )}
                 </div>
@@ -309,8 +342,8 @@ fn outline_properties(editor: RwSignal<EditorState>, plan: &Plan) -> impl IntoVi
             </p>
             <div class="coordinates head">
                 <span></span>
-                <span>"x (mm)"</span>
-                <span>"y (mm)"</span>
+                <span>{format!("x ({})", prefs().units.get_untracked().label())}</span>
+                <span>{format!("y ({})", prefs().units.get_untracked().label())}</span>
             </div>
             {rows}
             <div class="buttons">{action(editor, "Delete outline", EditorState::delete_selected)}</div>
@@ -380,8 +413,9 @@ fn outline_wall_properties(
             <legend>{format!("Outside wall {}", wall + 1)}</legend>
             <p>
                 {format!(
-                    "Length {length:.0} mm, direction {:.0}°.",
-                    line.map_or(0.0, |w| w.angle_deg()),
+                    "Length {}, direction {}°.",
+                    prefs().units.get_untracked().short(length),
+                    round_angle(line.map_or(0.0, |w| w.angle_deg())),
                 )}
             </p>
             <small>"Drag the wall to make the room larger or smaller."</small>
@@ -417,26 +451,28 @@ fn inner_wall_properties(
     };
     let line = plan.wall(WallRef::Inner(index));
     let length = wall.start.distance(wall.end);
-    let angle = line.map_or(0.0, |w| w.angle_deg());
+    let angle = line.map_or(0.0, |w| round_angle(w.angle_deg()));
 
     let end_inputs = |name: &'static str, p: Point, set: fn(InnerWall, Point) -> InnerWall| {
         view! {
-            <div class="coordinates">
-                <span>{name}</span>
-                {coord_input(
-                    editor,
-                    format!("{name} x"),
-                    p.x,
-                    move |plan, x| plan.set_inner_wall(index, set(wall, Point::new(x, p.y))),
-                )}
-                {coord_input(
-                    editor,
-                    format!("{name} y"),
-                    p.y,
-                    move |plan, y| plan.set_inner_wall(index, set(wall, Point::new(p.x, y))),
-                )}
-            </div>
-        }
+                   <div class="coordinates">
+                       <span>{name}</span>
+                       {coord_input(
+                           editor,
+                           format!("{name} x"),
+                           p.x,
+        true,
+                           move |plan, x| plan.set_inner_wall(index, set(wall, Point::new(x, p.y))),
+                       )}
+                       {coord_input(
+                           editor,
+                           format!("{name} y"),
+                           p.y,
+        true,
+                           move |plan, y| plan.set_inner_wall(index, set(wall, Point::new(p.x, y))),
+                       )}
+                   </div>
+               }
     };
 
     view! {
@@ -444,8 +480,8 @@ fn inner_wall_properties(
             <legend>{format!("Inner wall {}", index + 1)}</legend>
             <div class="coordinates head">
                 <span></span>
-                <span>"x (mm)"</span>
-                <span>"y (mm)"</span>
+                <span>{format!("x ({})", prefs().units.get_untracked().label())}</span>
+                <span>{format!("y ({})", prefs().units.get_untracked().label())}</span>
             </div>
             {end_inputs("Start", wall.start, |w, p| InnerWall { start: p, ..w })}
             {end_inputs("End", wall.end, |w, p| InnerWall { end: p, ..w })}
@@ -480,7 +516,7 @@ fn inner_wall_properties(
                 angle,
                 "°",
                 move |plan, typed| {
-                    let end = polar(wall.start, length, typed);
+                    let end = polar(wall.start, length, round_angle(typed));
                     plan.set_inner_wall(index, InnerWall { end, ..wall })
                 },
             )}
@@ -717,6 +753,10 @@ fn floor_properties(editor: RwSignal<EditorState>, plan: &Plan, index: usize) ->
     let Some(floor) = plan.floors().get(index).cloned() else {
         return ().into_any();
     };
+    let units = prefs().units.get_untracked();
+    let currency = prefs().currency.get_untracked();
+    let names: Vec<String> = plan.floors().iter().map(|f| f.name.clone()).collect();
+    let other_name = move |other: usize| names.get(other).cloned().unwrap_or_default();
 
     let covered = regions(plan)
         .iter()
@@ -792,7 +832,7 @@ fn floor_properties(editor: RwSignal<EditorState>, plan: &Plan, index: usize) ->
                         });
                 }
             />
-            <span class="unit"></span>
+            <span class="unit">{currency.clone()}</span>
         </label>
     };
 
@@ -800,7 +840,7 @@ fn floor_properties(editor: RwSignal<EditorState>, plan: &Plan, index: usize) ->
         .pattern
         .row_offsets_mm
         .iter()
-        .map(|value| trimmed(*value))
+        .map(|value| units.field(*value))
         .collect::<Vec<_>>()
         .join(" ");
     let offsets_input = view! {
@@ -815,6 +855,9 @@ fn floor_properties(editor: RwSignal<EditorState>, plan: &Plan, index: usize) ->
                     editor
                         .update(|e| match number_list("Row offsets", &text) {
                             Ok(list) => {
+                                // Typed in the chosen unit, kept in millimetres.
+                                let list: Vec<f64> =
+                                    list.into_iter().map(|value| units.to_mm(value)).collect();
                                 e.edit(|plan| {
                                     change_floor(plan, index, |f| f.pattern.row_offsets_mm = list)
                                 });
@@ -823,7 +866,7 @@ fn floor_properties(editor: RwSignal<EditorState>, plan: &Plan, index: usize) ->
                         });
                 }
             />
-            <span class="unit">"mm"</span>
+            <span class="unit">{units.label()}</span>
         </label>
     };
     let joints = floor_core::StraightPattern::from_steps(&floor.pattern.row_offsets_mm)
@@ -831,8 +874,12 @@ fn floor_properties(editor: RwSignal<EditorState>, plan: &Plan, index: usize) ->
         .filter(|_| floor.pattern.offset_mode == OffsetMode::FromPreviousRow)
         .or_else(|| floor_core::StraightPattern::new(floor.pattern.row_offsets_mm.clone()).ok())
         .map(|pattern| {
-            let list: Vec<String> = pattern.positions_mm().iter().map(|p| trimmed(*p)).collect();
-            format!("Joints by row: {} mm.", list.join(", "))
+            let list: Vec<String> = pattern
+                .positions_mm()
+                .iter()
+                .map(|p| units.field(*p))
+                .collect();
+            format!("Joints by row: {} {}.", list.join(", "), units.label())
         });
 
     // Which floor the pattern continues.
@@ -868,6 +915,34 @@ fn floor_properties(editor: RwSignal<EditorState>, plan: &Plan, index: usize) ->
         </label>
     };
 
+    // Where laying starts.
+    let corner = floor.pattern.start_corner;
+    let corners = [
+        (StartCorner::TopLeft, "Top left"),
+        (StartCorner::TopRight, "Top right"),
+        (StartCorner::BottomLeft, "Bottom left"),
+        (StartCorner::BottomRight, "Bottom right"),
+    ]
+    .map(|(value, text)| {
+        view! {
+            <option value=corner_text(value) prop:selected=value == corner>
+                {text}
+            </option>
+        }
+    });
+    let start_corner = view! {
+        <label>
+            <span>"Start corner"</span>
+            <select on:change=move |event| {
+                let chosen = corner_from_text(&event_target_value(&event));
+                edit(
+                    editor,
+                    |plan| change_floor(plan, index, |f| f.pattern.start_corner = chosen),
+                );
+            }>{corners}</select>
+        </label>
+    };
+
     let group = |name: &str| format!("{name}-{index}");
     view! {
         <fieldset>
@@ -887,6 +962,7 @@ fn floor_properties(editor: RwSignal<EditorState>, plan: &Plan, index: usize) ->
                 }}
             </div>
         </fieldset>
+        {(continues.is_none()).then(|| view! {
         <fieldset>
             <legend>"Panels"</legend>
             {floor_field(editor, index, "Length", floor.product.length_mm, "mm", |f, v| {
@@ -951,22 +1027,41 @@ fn floor_properties(editor: RwSignal<EditorState>, plan: &Plan, index: usize) ->
                 "Row direction",
                 floor.pattern.row_direction_deg,
                 "°",
-                |f, v| f.pattern.row_direction_deg = v,
+                |f, v| f.pattern.row_direction_deg = round_angle(v),
             )}
             <small>"0 is left to right, 90 top to bottom."</small>
+            {start_corner}
+            <small>
+                "Laying starts at this corner of the floor, as seen on the plan. Rows run away "
+                "from it, and later rows stack away from it too."
+            </small>
         </fieldset>
+        })}
+        {continues.map(|other| view! {
+            <fieldset>
+                <legend>"Panels and pattern"</legend>
+                <p>
+                    "As part of this floor, it uses the panels, pattern and start corner of "
+                    {other_name(other)}
+                    ". Change them there."
+                </p>
+            </fieldset>
+        })}
         <fieldset>
             <legend>"Alignment"</legend>
             {alignment}
-            {floor_field(editor, index, "Shift along rows", floor.shift.x, "mm", |f, v| {
-                f.shift.x = v;
-            })}
-            {floor_field(editor, index, "Shift across rows", floor.shift.y, "mm", |f, v| {
-                f.shift.y = v;
-            })}
+            {(continues.is_none())
+                .then(|| view! {
+                    {floor_field(editor, index, "Shift along rows", floor.shift.x, "mm", |f, v| {
+                        f.shift.x = v;
+                    })}
+                    {floor_field(editor, index, "Shift across rows", floor.shift.y, "mm", |f, v| {
+                        f.shift.y = v;
+                    })}
+                })}
             <small>
-                "A floor that continues another one lines up with its rows and joints; it "
-                "needs the same panel size and pattern, and ignores its own shift."
+                "A floor that continues another one is laid as if its regions belonged to that "
+                "floor: same panels, pattern and start corner, same rows and joints."
             </small>
             <div class="buttons">{action(editor, "Delete floor", EditorState::delete_selected)}</div>
         </fieldset>
@@ -1000,4 +1095,26 @@ fn value_input_whole(editor: RwSignal<EditorState>, index: usize, value: u32) ->
             <span class="unit"></span>
         </label>
     }
+}
+
+/// The value stored in the start corner list.
+fn corner_text(corner: StartCorner) -> &'static str {
+    match corner {
+        StartCorner::TopLeft => "top-left",
+        StartCorner::TopRight => "top-right",
+        StartCorner::BottomLeft => "bottom-left",
+        StartCorner::BottomRight => "bottom-right",
+    }
+}
+
+fn corner_from_text(text: &str) -> StartCorner {
+    [
+        StartCorner::TopLeft,
+        StartCorner::TopRight,
+        StartCorner::BottomLeft,
+        StartCorner::BottomRight,
+    ]
+    .into_iter()
+    .find(|corner| corner_text(*corner) == text)
+    .unwrap_or_default()
 }

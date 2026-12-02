@@ -4,10 +4,12 @@ use floor_core::{OpeningKind, Plan, Point, WallRef, regions};
 use leptos::prelude::*;
 use leptos::{ev, svg};
 
-use super::snap::{angle, snap};
+use super::snap::{angle, directions_of, guide_lines, round_angle, snap_with};
 use super::state::{EditorState, Handle, Item, Tool, ToolInput};
 use super::view::ViewBox;
+use crate::preferences::prefs;
 use crate::preview::{point_list, swing_path};
+use crate::units::Units;
 
 /// One step of the mouse wheel changes the zoom by this factor.
 const WHEEL_ZOOM: f64 = 1.15;
@@ -28,6 +30,8 @@ pub fn Canvas(
     // How far the mouse has moved while dragging the picture. A right click
     // that hardly moved is not a drag, but a cancel.
     let travel = RwSignal::new(0.0_f64);
+    // Whether Shift is held, for precise placement. The previews follow it.
+    let precise = RwSignal::new(false);
 
     // The view has the shape of the drawing area, so the picture is not stretched.
     let measure = move || {
@@ -87,6 +91,10 @@ pub fn Canvas(
                 });
                 return;
             };
+            let input = ToolInput {
+                precise: event.shift_key(),
+                ..input
+            };
             editor.update(|e| e.click(point, view.tolerance(), event.shift_key(), input));
         } else {
             // Right or middle button: start dragging the picture.
@@ -107,12 +115,20 @@ pub fn Canvas(
         } else {
             let view = view_box.get_untracked();
             let raw = view.to_plan(x, y);
+            precise.set(event.shift_key());
             if editor.with_untracked(|e| e.dragging().is_some()) {
                 editor.update(|e| e.drag_to(raw, view.tolerance(), event.shift_key()));
             }
             // The drawing tools show where the next point would go.
             let point = editor.with_untracked(|e| match e.tool {
-                Tool::Outline => snap(raw, &e.draft, &[], view.tolerance(), event.shift_key()),
+                Tool::Outline => snap_with(
+                    raw,
+                    &e.draft,
+                    &[],
+                    &directions_of(&e.draft),
+                    view.tolerance(),
+                    event.shift_key(),
+                ),
                 Tool::Wall => e.wall_point(raw, view.tolerance(), event.shift_key()),
                 _ => raw,
             });
@@ -177,31 +193,39 @@ pub fn Canvas(
             />
             {move || {
                 let view = view_box.get();
-                editor.with(|e| draw_plan(e, view))
+                let units = prefs().units.get();
+                editor.with(|e| draw_plan(e, view, units))
             }}
             {move || {
                 let view = view_box.get();
-                editor.with(|e| draw_selection(e, mouse.get(), view))
+                let units = prefs().units.get();
+                editor.with(|e| draw_selection(e, mouse.get(), view, units))
             }}
             {move || {
                 let view = view_box.get();
-                editor.with(|e| draw_draft(e, mouse.get(), view))
+                let units = prefs().units.get();
+                editor.with(|e| draw_draft(e, mouse.get(), view, units))
             }}
             {move || {
                 let view = view_box.get();
-                let input = tool_input.get();
-                editor.with(|e| draw_opening_preview(e, mouse.get()?, input?, view))
+                let input = tool_input.get().map(|i| ToolInput {
+                    precise: precise.get(),
+                    ..i
+                });
+                let units = prefs().units.get();
+                editor.with(|e| draw_opening_preview(e, mouse.get()?, input?, view, units))
             }}
             {move || {
                 let view = view_box.get();
-                editor.with(|e| draw_corner_preview(e, mouse.get()?, view))
+                let precise = precise.get();
+                editor.with(|e| draw_corner_preview(e, mouse.get()?, view, precise))
             }}
         </svg>
     }
 }
 
 /// Regions, outline, inner walls, doors and windows.
-fn draw_plan(editor: &EditorState, view: ViewBox) -> impl IntoView + use<> {
+fn draw_plan(editor: &EditorState, view: ViewBox, units: Units) -> impl IntoView + use<> {
     let size = view.text_size();
     let plan = &editor.plan;
 
@@ -251,7 +275,7 @@ fn draw_plan(editor: &EditorState, view: ViewBox) -> impl IntoView + use<> {
     let outline_lengths = (0..plan.outline().len())
         .filter_map(|index| {
             let wall = plan.wall(WallRef::Outline(index))?;
-            let text = format!("#{} · {:.0} mm", index + 1, wall.length());
+            let text = format!("#{} · {}", index + 1, units.short(wall.length()));
             Some(label(wall.point_at(wall.length() / 2.0), size, text))
         })
         .collect_view();
@@ -335,6 +359,7 @@ fn draw_selection(
     editor: &EditorState,
     mouse: Option<Point>,
     view: ViewBox,
+    units: Units,
 ) -> impl IntoView + use<> {
     let plan = &editor.plan;
     let size = view.text_size();
@@ -404,7 +429,11 @@ fn draw_selection(
     let extra = editor.selection.and_then(|item| match item {
         Item::Wall(host @ WallRef::Inner(_)) => {
             let wall = plan.wall(host)?;
-            let text = format!("Wall · {:.0} mm · {:.0}°", wall.length(), wall.angle_deg());
+            let text = format!(
+                "Wall · {} · {}°",
+                units.short(wall.length()),
+                round_angle(wall.angle_deg())
+            );
             Some(label(wall.point_at(wall.length() / 2.0), size, text).into_any())
         }
         Item::Opening(index) => {
@@ -442,7 +471,12 @@ fn draw_selection(
 }
 
 /// The drawing that has begun.
-fn draw_draft(editor: &EditorState, mouse: Option<Point>, view: ViewBox) -> impl IntoView + use<> {
+fn draw_draft(
+    editor: &EditorState,
+    mouse: Option<Point>,
+    view: ViewBox,
+    units: Units,
+) -> impl IntoView + use<> {
     let size = view.text_size();
     let drawing = matches!(editor.tool, Tool::Outline | Tool::Wall);
     let next = mouse.filter(|_| drawing);
@@ -453,9 +487,20 @@ fn draw_draft(editor: &EditorState, mouse: Option<Point>, view: ViewBox) -> impl
     // Length and direction of the wall under the mouse.
     let hint = editor.draft.last().zip(next).map(|(&last, next)| {
         let middle = Point::new((last.x + next.x) / 2.0, (last.y + next.y) / 2.0);
-        let text = format!("{:.0} mm, {:.0}°", last.distance(next), angle(last, next));
+        let text = format!(
+            "{}, {}°",
+            units.short(last.distance(next)),
+            round_angle(angle(last, next))
+        );
         label(middle, size, text)
     });
+    // Dashed lines to whatever the point lines up with.
+    let guides = next
+        .map(|point| guide_lines(point, &editor.anchors()))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(a, b)| view! { <line class="guide" x1=a.x y1=a.y x2=b.x y2=b.y /> })
+        .collect_view();
 
     let dots = editor
         .draft
@@ -465,6 +510,7 @@ fn draw_draft(editor: &EditorState, mouse: Option<Point>, view: ViewBox) -> impl
         .collect_view();
 
     view! {
+        {guides}
         <polyline class="draft" points=point_list(&line) />
         {dots}
         {hint}
@@ -476,6 +522,7 @@ fn draw_corner_preview(
     editor: &EditorState,
     mouse: Point,
     view: ViewBox,
+    precise: bool,
 ) -> Option<impl IntoView + use<>> {
     if editor.tool != Tool::AddPoint {
         return None;
@@ -485,7 +532,8 @@ fn draw_corner_preview(
         return None;
     };
     let wall = editor.plan.wall(hit.host)?;
-    let along = (hit.along_mm / 10.0).round() * 10.0;
+    let step = if precise { 1.0 } else { 10.0 };
+    let along = (hit.along_mm / step).round() * step;
     let at = wall.point_at(along);
     Some(view! { <circle class="preview-ok-dot" cx=at.x cy=at.y r=view.text_size() * 0.45 /> })
 }
@@ -497,6 +545,7 @@ fn draw_opening_preview(
     mouse: Point,
     input: ToolInput,
     view: ViewBox,
+    units: Units,
 ) -> Option<impl IntoView + use<>> {
     let Tool::Opening(kind) = editor.tool else {
         return None;
@@ -525,7 +574,7 @@ fn draw_opening_preview(
         let at = beside(wall.point_at(along));
         view! {
             <text class=class x=at.x y=at.y font-size=size stroke-width=size * 0.25>
-                {format!("{:.0}", value.max(0.0))}
+                {units.field(value.max(0.0))}
             </text>
         }
     };
