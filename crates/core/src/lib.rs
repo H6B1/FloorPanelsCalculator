@@ -29,6 +29,7 @@ pub mod regions;
 pub mod reuse;
 pub mod settings;
 pub mod summary;
+pub mod tiling;
 
 pub use area::{Area, AreaError};
 pub use doorways::{Doorway, doorway};
@@ -49,5 +50,9 @@ pub use plan::{
 pub use project::{PROJECT_VERSION, Project, ProjectError};
 pub use regions::{Region, regions};
 pub use reuse::PanelUse;
-pub use settings::{OffsetMode, PatternSpec, Price, PriceUnit, Product, Settings, StartCorner};
+pub use settings::{
+    CustomPattern, OffsetMode, PatternKind, PatternSpec, Price, PriceUnit, Product, Settings,
+    StartCorner, UnitPanel,
+};
 pub use summary::{Summary, SummaryError};
+pub use tiling::{TilingError, UnitPattern, lay_unit, unit_pattern};

@@ -20,8 +20,8 @@ Current plan, written on 2 December 2026. It replaces the milestone table in
 | R3d | Results with and without reuse side by side; stays green, reused blue, new brown | done |
 | R3e | Drag a sample pattern onto the existing floor to set its shift | planned |
 | R3f | Start-corner dot and arrow on the results picture | done |
-| R4a | Custom pattern: unit plus two repeat vectors, editor with snapping | planned |
-| R4b | Herringbone and chevron (counted without reuse) | planned |
+| R4a | Custom pattern: unit plus two repeat vectors, editor with snapping, overlap and gap check | done |
+| R4b | Herringbone and chevron (counted without reuse) | done |
 | R5 | Best and recommended start position search ("Find best start" in floor properties), cut list on the results screen | done |
 | R6 | GitHub repository, CI and Pages run once, polish pass | planned |
 | Later | Login and server, mobile | later |
@@ -48,3 +48,20 @@ Current plan, written on 2 December 2026. It replaces the milestone table in
   that floor runs in another direction.
 - A floor that follows an existing floor (`Alignment::Existing`) uses its panel size,
   pattern and grid origin, and keeps its own price.
+
+## Patterns as built
+
+Every pattern except straight rows is a **unit** of panel polygons plus two repeat
+vectors (`tiling.rs`); panels are cut to the floor with the same polygon operations.
+
+- **Herringbone:** a flat and a turned panel, repeated by (W, W) and (-L, L). Exact when
+  L is a whole multiple of W; otherwise the estimate says there will be gaps or overlaps.
+  Use a row direction of 45° for the usual look.
+- **Chevron:** two parallelograms with vertical ends meeting in a V, at the chosen angle
+  (10 to 80°); repeated along the row and down.
+- **Custom:** panels of the product's size (optionally turned a quarter) placed freely in
+  the unit; the two repeat vectors are typed or dragged. Edges snap to other panels and
+  to the copies; Shift places freely. The editor reports overlaps and open area per unit.
+- Only straight rows are reused; the others are counted without reuse and give no
+  short-piece warnings. Existing floors can use any pattern, but only straight ones
+  supply panels for reuse.

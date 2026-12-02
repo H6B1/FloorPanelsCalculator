@@ -25,6 +25,7 @@ fn estimate_from(corner: StartCorner, direction_deg: f64) -> Estimate {
         price: None,
     };
     floor.pattern = PatternSpec {
+        kind: floor_core::PatternKind::Straight,
         row_offsets_mm: vec![0.0, 300.0],
         offset_mode: OffsetMode::FromFirstRow,
         row_direction_deg: direction_deg,

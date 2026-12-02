@@ -43,8 +43,14 @@ pub struct PlacedPanel {
     pub lattice_row: i64,
     /// Number of the panel in its row; 0 is the panel at the grid origin.
     pub column: i64,
-    /// The whole panel, including any part that will be cut off.
+    /// The smallest rectangle around the whole panel, including any part that
+    /// will be cut off. For plain rectangular panels this is the panel itself.
     pub panel: Rect,
+    /// The corners of the whole panel, in pattern coordinates. Four corners for a
+    /// rectangle; chevron panels are parallelograms.
+    pub shape: Vec<Point>,
+    /// Area of the whole panel in square millimetres.
+    pub panel_area_mm2: f64,
     /// The parts that stay on the floor; the rest of `panel` is offcut. Usually
     /// one. A panel lying across a notch in a wall can have two.
     pub pieces: Vec<Piece>,
@@ -54,7 +60,7 @@ impl PlacedPanel {
     /// True if some of the panel has to be cut off.
     pub fn is_cut(&self) -> bool {
         let used: f64 = self.pieces.iter().map(|piece| piece.area_mm2).sum();
-        used < self.panel.area_mm2() - AREA_TOLERANCE_MM2
+        used < self.panel_area_mm2 - AREA_TOLERANCE_MM2
     }
 }
 
@@ -159,13 +165,21 @@ pub fn lay_straight(
                 length,
                 width,
             };
-            let pieces = cut_to_floor(panel, floor);
+            let shape = vec![
+                Point::new(panel.x, panel.y),
+                Point::new(panel.right(), panel.y),
+                Point::new(panel.right(), panel.bottom()),
+                Point::new(panel.x, panel.bottom()),
+            ];
+            let pieces = cut_to_floor(&shape, panel, floor);
             if !pieces.is_empty() {
                 panels.push(PlacedPanel {
                     row,
                     lattice_row,
                     column,
                     panel,
+                    shape,
+                    panel_area_mm2: panel.area_mm2(),
                     pieces,
                 });
             }
@@ -183,19 +197,15 @@ pub fn natural_origin(floor: &Area) -> Point {
     Point::new(bounds.x, bounds.y)
 }
 
-/// The parts of a panel that lie on the floor.
-fn cut_to_floor(panel: Rect, floor: &Area) -> Vec<Piece> {
+/// The parts of a panel with the given `corners` that lie on the floor. `bounds` is
+/// the smallest rectangle around the panel.
+pub(crate) fn cut_to_floor(corners: &[Point], bounds: Rect, floor: &Area) -> Vec<Piece> {
     // Quick check first: far from the floor means no work to do.
-    if panel.intersection(&floor.bounds()).is_none() {
+    if bounds.intersection(&floor.bounds()).is_none() {
         return Vec::new();
     }
-    let corners = vec![
-        (panel.x, panel.y),
-        (panel.right(), panel.y),
-        (panel.right(), panel.bottom()),
-        (panel.x, panel.bottom()),
-    ];
-    let shape = Polygon::new(LineString::from(corners), Vec::new());
+    let ring: Vec<(f64, f64)> = corners.iter().map(|c| (c.x, c.y)).collect();
+    let shape = Polygon::new(LineString::from(ring), Vec::new());
 
     floor
         .shape()

@@ -8,6 +8,8 @@ use floor_core::{
 use leptos::prelude::*;
 
 mod existing;
+mod pattern_kind;
+use pattern_kind::pattern_kind_section;
 
 use super::snap::{polar, round_angle};
 use super::state::{EditorState, Item, Tool};
@@ -1118,6 +1120,7 @@ fn floor_properties(
     let existing_name = follows_existing
         .and_then(|old| plan.existing().get(old))
         .map(|old| old.name.clone());
+    let straight_rows = floor.pattern.kind == floor_core::PatternKind::Straight;
     let group = |name: &str| format!("{name}-{index}");
     view! {
         <fieldset>
@@ -1178,6 +1181,15 @@ fn floor_properties(
         {(!adopts).then(|| view! {
         <fieldset>
             <legend>"Pattern"</legend>
+            {pattern_kind_section(
+                editor,
+                floor.pattern.kind.clone(),
+                floor.product,
+                std::sync::Arc::new(move |plan: &mut Plan, kind| {
+                    change_floor(plan, index, |f| f.pattern.kind = kind)
+                }),
+            )}
+            {straight_rows.then(|| view! {
             {floor_choice(
                 editor,
                 index,
@@ -1199,6 +1211,7 @@ fn floor_properties(
                 "One number per row, separated by spaces. After the last row the list repeats."
             </small>
             <p>{joints}</p>
+            })}
             {floor_field(
                 editor,
                 index,

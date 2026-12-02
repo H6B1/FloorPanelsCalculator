@@ -7,11 +7,12 @@ use serde::{Deserialize, Serialize};
 use crate::area::Area;
 use crate::estimate::EstimateError;
 use crate::geometry::{Mirror, Point, rotate};
-use crate::layout::{Layout, lay_straight, natural_origin};
+use crate::layout::{Layout, natural_origin};
 use crate::panel::PanelSpec;
 use crate::pattern::StraightPattern;
 use crate::regions::Region;
 use crate::settings::{OffsetMode, PatternSpec, Product, Settings};
+use crate::tiling::Laying;
 
 /// The name of a panel on the grid of its floor. It does not depend on the walls,
 /// so a mark "broken" stays with the panel.
@@ -82,6 +83,8 @@ pub struct ExistingLayout {
     pub origin: Option<Point>,
     /// The panels, in the frame of the rows.
     pub layout: Layout,
+    /// True for the straight pattern; only those panels can be reused.
+    pub straight: bool,
     /// The panels that were marked as broken.
     pub broken: Vec<PanelId>,
 }
@@ -134,7 +137,7 @@ pub fn lay_existing(
             floor.product.panels_per_pack,
         )
         .map_err(|e| problem(e.to_string()))?;
-        let pattern = straight_pattern(&floor.pattern).map_err(|e| problem(e.to_string()))?;
+        let laying = Laying::new(&floor.pattern, &floor.product).map_err(&problem)?;
         let direction = floor.pattern.row_direction_deg;
         let mirror = floor.pattern.start_corner.mirror(direction);
 
@@ -152,7 +155,8 @@ pub fn lay_existing(
                 .map_err(|e| problem(e.to_string()))?;
             let start = natural_origin(&area);
             let origin = Point::new(start.x + floor.shift.x, start.y + floor.shift.y);
-            let layout = lay_straight(&area, &spec, &pattern, Some(origin))
+            let layout = laying
+                .lay(&area, &spec, Some(origin))
                 .map_err(EstimateError::Layout)?;
             (Some(origin), layout)
         };
@@ -162,6 +166,7 @@ pub fn lay_existing(
             mirror,
             spec,
             origin,
+            straight: laying.is_rows(),
             layout,
             broken: floor.broken.clone(),
         });

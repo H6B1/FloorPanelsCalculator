@@ -7,18 +7,18 @@ use geo::{MultiPolygon, Polygon, unary_union};
 
 use crate::area::Area;
 use crate::doorways::doorway;
-use crate::existing::{ExistingLayout, PanelId, lay_existing, straight_pattern};
+use crate::existing::{ExistingLayout, PanelId, lay_existing};
 use crate::floors::Alignment;
 use crate::geometry::{Mirror, Point, Rect};
 use crate::layout::PlacedPanel;
-use crate::layout::{Layout, LayoutError, MAX_PANELS, Warning, lay_straight, natural_origin};
+use crate::layout::{Layout, LayoutError, MAX_PANELS, Warning, natural_origin};
 use crate::panel::PanelSpec;
-use crate::pattern::StraightPattern;
 use crate::plan::Plan;
 use crate::regions::regions;
 use crate::reuse::{Candidate, Frame, PanelUse, match_panels};
-use crate::settings::{PatternSpec, PriceUnit, Product, Settings};
+use crate::settings::{PatternKind, PatternSpec, PriceUnit, Product, Settings};
 use crate::summary::{Summary, SummaryError};
+use crate::tiling::Laying;
 
 /// The calculation for one floor.
 #[derive(Debug, Clone, PartialEq)]
@@ -39,6 +39,8 @@ pub struct FloorEstimate {
     pub area_m2: f64,
     /// Number of the product in [`Estimate::products`].
     pub product: usize,
+    /// True for the straight pattern. Other patterns are counted without reuse.
+    pub straight: bool,
     /// Where each panel of `layout` comes from, with reuse. All new without
     /// existing floors.
     pub uses: Vec<PanelUse>,
@@ -161,7 +163,7 @@ impl fmt::Display for EstimateError {
 /// Everything one floor needs, checked.
 struct Prepared {
     spec: PanelSpec,
-    pattern: StraightPattern,
+    laying: Laying,
     area: Option<Area>,
 }
 
@@ -285,8 +287,17 @@ pub fn estimate(plan: &Plan, settings: &Settings) -> Result<Estimate, EstimateEr
             source_product.panels_per_pack,
         )
         .map_err(|error| problem(error.to_string()))?;
-        let pattern =
-            straight_pattern(source_pattern).map_err(|error| problem(error.to_string()))?;
+        let laying = Laying::new(source_pattern, &source_product).map_err(problem)?;
+        if source_pattern.kind == PatternKind::Herringbone {
+            let ratio = source_product.length_mm / source_product.width_mm;
+            if (ratio - ratio.round()).abs() > 0.01 {
+                notes.push(format!(
+                    "{}: herringbone fits exactly only when the panel length is a whole multiple \
+                     of its width; with these panels there will be gaps or overlaps.",
+                    floor.name
+                ));
+            }
+        }
 
         let mut parts: Vec<Polygon<f64>> = found
             .iter()
@@ -318,11 +329,7 @@ pub fn estimate(plan: &Plan, settings: &Settings) -> Result<Estimate, EstimateEr
                 .map_err(|error| problem(error.to_string()))?,
             )
         };
-        prepared.push(Prepared {
-            spec,
-            pattern,
-            area,
-        });
+        prepared.push(Prepared { spec, laying, area });
     }
 
     // Where the pattern of each floor starts: the start of the floor at the end of
@@ -355,7 +362,9 @@ pub fn estimate(plan: &Plan, settings: &Settings) -> Result<Estimate, EstimateEr
     for (index, floor) in floors.iter().enumerate() {
         let prep = &prepared[index];
         let layout = match (&prep.area, origins[index]) {
-            (Some(area), origin) => lay_straight(area, &prep.spec, &prep.pattern, origin)
+            (Some(area), origin) => prep
+                .laying
+                .lay(area, &prep.spec, origin)
                 .map_err(EstimateError::Layout)?,
             (None, _) => Layout {
                 panels: Vec::new(),
@@ -383,7 +392,13 @@ pub fn estimate(plan: &Plan, settings: &Settings) -> Result<Estimate, EstimateEr
             mirror: source_pattern
                 .start_corner
                 .mirror(source_pattern.row_direction_deg),
-            warnings: layout.warnings(settings.min_piece_mm, settings.min_row_width_mm),
+            // Short pieces and narrow rows only mean something for rows.
+            warnings: if prep.laying.is_rows() {
+                layout.warnings(settings.min_piece_mm, settings.min_row_width_mm)
+            } else {
+                Vec::new()
+            },
+            straight: prep.laying.is_rows(),
             area_m2: prep.area.as_ref().map_or(0.0, |a| a.area_mm2()) / 1_000_000.0,
             uses: vec![PanelUse::Buy; layout.panels.len()],
             layout,
@@ -396,6 +411,7 @@ pub fn estimate(plan: &Plan, settings: &Settings) -> Result<Estimate, EstimateEr
     if with_reuse {
         let planned: Vec<Candidate> = estimates
             .iter()
+            .filter(|floor| floor.straight)
             .flat_map(|floor| {
                 let frame = Frame {
                     direction_deg: floor.direction_deg,
@@ -409,6 +425,7 @@ pub fn estimate(plan: &Plan, settings: &Settings) -> Result<Estimate, EstimateEr
             .collect();
         let old: Vec<Candidate> = existing_layouts
             .iter()
+            .filter(|layout| layout.straight)
             .flat_map(existing_candidates)
             .collect();
         let uses = match_panels(
@@ -418,7 +435,7 @@ pub fn estimate(plan: &Plan, settings: &Settings) -> Result<Estimate, EstimateEr
             settings.min_row_width_mm.max(10.0),
         );
         let mut next = 0;
-        for floor in &mut estimates {
+        for floor in estimates.iter_mut().filter(|floor| floor.straight) {
             let count = floor.layout.panels.len();
             floor.uses = uses[next..next + count].to_vec();
             next += count;

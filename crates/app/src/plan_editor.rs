@@ -13,6 +13,7 @@ mod canvas;
 mod floor_marker;
 mod labels;
 mod outliner;
+mod pattern_editor;
 mod properties;
 mod snap;
 mod state;

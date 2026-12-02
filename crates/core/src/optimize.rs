@@ -105,11 +105,13 @@ pub struct CutItem {
 }
 
 impl Estimate {
-    /// The pieces that have to be cut, grouped by size, largest first. Counts all
-    /// cut panels of the layout, whether or not they come from reused panels.
+    /// The pieces that have to be cut, grouped by size, largest first, for floors
+    /// with straight rows. Counts all cut panels of the layout, whether or not they
+    /// come from reused panels.
     pub fn cut_list(&self) -> Vec<CutItem> {
         let mut items: Vec<CutItem> = Vec::new();
-        for floor in &self.floors {
+        // Only rows give pieces with a plain length and width.
+        for floor in self.floors.iter().filter(|floor| floor.straight) {
             for panel in floor.layout.panels.iter().filter(|p| p.is_cut()) {
                 for piece in &panel.pieces {
                     let length_mm = piece.bounds.length.round();

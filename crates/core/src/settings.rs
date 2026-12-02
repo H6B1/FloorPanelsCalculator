@@ -97,9 +97,83 @@ impl StartCorner {
     }
 }
 
+/// A panel of a custom pattern: the product's size, placed in the pattern unit.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct UnitPanel {
+    /// Position of the left side, in millimetres from the unit origin.
+    pub x: f64,
+    /// Position of the top side.
+    pub y: f64,
+    /// Turned a quarter, so that its length runs along Y.
+    #[serde(default)]
+    pub rotated: bool,
+}
+
+/// A custom pattern: a group of panels that repeats along two vectors.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CustomPattern {
+    /// The panels of one unit.
+    pub panels: Vec<UnitPanel>,
+    /// Where the next copy of the unit goes, along the first direction.
+    pub repeat_x: Point,
+    /// Where the next copy goes, along the second direction.
+    pub repeat_y: Point,
+}
+
+impl CustomPattern {
+    /// A starting unit: two panels one above the other, so that rows can be
+    /// shifted by hand. Repeats along the row and down by two rows.
+    pub fn starting(product: &Product) -> Self {
+        Self {
+            panels: vec![
+                UnitPanel {
+                    x: 0.0,
+                    y: 0.0,
+                    rotated: false,
+                },
+                UnitPanel {
+                    x: product.length_mm / 2.0,
+                    y: product.width_mm,
+                    rotated: false,
+                },
+            ],
+            repeat_x: Point::new(product.length_mm, 0.0),
+            repeat_y: Point::new(0.0, product.width_mm * 2.0),
+        }
+    }
+}
+
+/// The kind of pattern. Every pattern is a unit of panels and two repeat vectors;
+/// the straight pattern is laid row by row from its offsets instead.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum PatternKind {
+    /// Rows with joints at the row offsets.
+    #[default]
+    Straight,
+    /// Panels at right angles in a zigzag. Fits exactly when the panel length is a
+    /// whole multiple of its width.
+    Herringbone,
+    /// Panels with slanted ends that meet in V shapes.
+    Chevron {
+        /// Angle of the panels to the direction of the rows, in degrees.
+        #[serde(default = "default_chevron_angle")]
+        angle_deg: f64,
+    },
+    /// A pattern drawn by the user.
+    Custom(CustomPattern),
+}
+
+fn default_chevron_angle() -> f64 {
+    45.0
+}
+
 /// How the panels of a floor are arranged.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PatternSpec {
+    /// The kind of pattern. The row offsets are only used by the straight pattern.
+    #[serde(default)]
+    pub kind: PatternKind,
     /// Row offsets, read according to `offset_mode`.
     pub row_offsets_mm: Vec<f64>,
     /// How the row offsets are measured.
@@ -114,6 +188,7 @@ pub struct PatternSpec {
 impl Default for PatternSpec {
     fn default() -> Self {
         Self {
+            kind: PatternKind::Straight,
             row_offsets_mm: vec![0.0, 345.0, 310.0],
             offset_mode: OffsetMode::FromPreviousRow,
             row_direction_deg: 0.0,

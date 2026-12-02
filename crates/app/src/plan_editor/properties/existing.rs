@@ -5,6 +5,7 @@ use floor_core::{
 };
 use leptos::prelude::*;
 
+use super::pattern_kind::pattern_kind_section;
 use super::{action, corner_from_text, corner_text, edit, value_input};
 use crate::calculation::{number, number_list, trimmed, whole_number};
 use crate::plan_editor::snap::round_angle;
@@ -194,6 +195,7 @@ pub fn existing_properties(
         </label>
     };
 
+    let straight_rows = floor.pattern.kind == floor_core::PatternKind::Straight;
     let broken = floor.broken.len();
     let _ = (number, trimmed);
 
@@ -227,6 +229,15 @@ pub fn existing_properties(
         </fieldset>
         <fieldset>
             <legend>"Pattern laid today"</legend>
+            {pattern_kind_section(
+                editor,
+                floor.pattern.kind.clone(),
+                floor.product,
+                std::sync::Arc::new(move |plan: &mut Plan, kind| {
+                    change(plan, index, |f| f.pattern.kind = kind)
+                }),
+            )}
+            {straight_rows.then(|| view! {
             {mode_choice(
                 editor,
                 index,
@@ -242,6 +253,7 @@ pub fn existing_properties(
                 floor.pattern.offset_mode,
             )}
             {offsets_input}
+            })}
             {field(editor, index, "Row direction", floor.pattern.row_direction_deg, "°", |f, v| {
                 f.pattern.row_direction_deg = round_angle(v);
             })}

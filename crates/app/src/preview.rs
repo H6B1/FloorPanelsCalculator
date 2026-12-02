@@ -102,8 +102,7 @@ pub fn Preview(
                 .panels
                 .iter()
                 .map(|placed| {
-                    let r = placed.panel;
-                    view! { <rect class="offcut" x=r.x y=r.y width=r.length height=r.width /> }
+                    view! { <polygon class="offcut" points=point_list(&placed.shape) /> }
                 })
                 .collect_view();
             view! { <g transform=floor_transform(floor.direction_deg, floor.mirror)>{panels}</g> }

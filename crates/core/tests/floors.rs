@@ -36,6 +36,7 @@ fn floor(name: &str) -> Floor {
         price: None,
     };
     floor.pattern = PatternSpec {
+        kind: floor_core::PatternKind::Straight,
         row_offsets_mm: vec![0.0],
         offset_mode: floor_core::OffsetMode::FromFirstRow,
         row_direction_deg: 0.0,
