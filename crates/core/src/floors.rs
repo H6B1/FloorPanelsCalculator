@@ -17,6 +17,9 @@ pub enum Alignment {
     /// and start corner, and the same grid, so that rows and joints continue from
     /// that floor into this one. The settings of this floor itself are not used.
     Continue(usize),
+    /// Laid on the grid of an existing floor (given by its number), with its panels,
+    /// pattern and start corner, so that its panels can stay where they are.
+    Existing(usize),
 }
 
 /// A floor: an area of the plan covered with one product in one pattern.

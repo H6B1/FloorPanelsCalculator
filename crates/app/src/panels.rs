@@ -18,6 +18,7 @@ pub struct Form {
     spare_percent: RwSignal<String>,
     min_piece: RwSignal<String>,
     min_row_width: RwSignal<String>,
+    saw_kerf: RwSignal<String>,
 }
 
 impl Form {
@@ -27,6 +28,7 @@ impl Form {
             spare_percent: RwSignal::new(values.spare_percent),
             min_piece: RwSignal::new(values.min_piece),
             min_row_width: RwSignal::new(values.min_row_width),
+            saw_kerf: RwSignal::new(values.saw_kerf),
         }
     }
 
@@ -37,6 +39,7 @@ impl Form {
             spare_percent: self.spare_percent.get(),
             min_piece: self.min_piece.get(),
             min_row_width: self.min_row_width.get(),
+            saw_kerf: self.saw_kerf.get(),
         }
     }
 
@@ -46,6 +49,7 @@ impl Form {
         self.spare_percent.set(values.spare_percent);
         self.min_piece.set(values.min_piece);
         self.min_row_width.set(values.min_row_width);
+        self.saw_kerf.set(values.saw_kerf);
     }
 }
 
@@ -124,6 +128,7 @@ fn SettingsForm(form: Form) -> impl IntoView {
                 <Field label="Spare" value=form.spare_percent unit="%" />
                 <LengthField label="Minimum end piece" value=form.min_piece />
                 <LengthField label="Minimum row width" value=form.min_row_width />
+                <LengthField label="Saw cut width" value=form.saw_kerf />
             </fieldset>
         </form>
     }
@@ -219,6 +224,62 @@ fn Results(
         estimate.floor_area_m2, estimate.bought_area_m2,
     );
 
+    // With existing floors the two cases are shown side by side.
+    let money = |value: Option<f64>| {
+        value.map_or_else(|| String::from("–"), |v| format!("{v:.2} {currency}"))
+    };
+    let comparison = estimate.reuse.as_ref().map(|reuse| {
+        view! {
+            <table class="compare">
+                <thead>
+                    <tr>
+                        <th></th>
+                        <th>"Without reuse"</th>
+                        <th>"With reuse"</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <th>"Packs to buy"</th>
+                        <td>{packs}</td>
+                        <td>{reuse.packs}</td>
+                    </tr>
+                    <tr>
+                        <th>"Price"</th>
+                        <td>{money(estimate.cost)}</td>
+                        <td>{money(reuse.cost)}</td>
+                    </tr>
+                    <tr>
+                        <th>"Panels to buy"</th>
+                        <td>{panels}</td>
+                        <td>{reuse.to_buy}</td>
+                    </tr>
+                    <tr>
+                        <th>"Stay in place"</th>
+                        <td>"0"</td>
+                        <td>{reuse.kept}</td>
+                    </tr>
+                    <tr>
+                        <th>"Reused"</th>
+                        <td>"0"</td>
+                        <td>{reuse.reused}</td>
+                    </tr>
+                    <tr>
+                        <th>"Spare"</th>
+                        <td>{spare}</td>
+                        <td>{reuse.spare_panels}</td>
+                    </tr>
+                </tbody>
+            </table>
+            <p class="legend">
+                <span><i class="kept"></i>"stays"</span>
+                <span><i class="reused"></i>"reused"</span>
+                <span><i class="buy"></i>"new"</span>
+            </p>
+        }
+    });
+    let has_reuse = comparison.is_some();
+
     let zoom = move |factor: f64| view_box.update(|v| v.zoom(factor, v.centre()));
     let outline = plan.outline().to_vec();
     let fit = move |()| {
@@ -232,7 +293,8 @@ fn Results(
         <Preview estimate plan view_box fitted />
         <div class="overlay">
             <div class="card totals-card">
-                <dl class="totals">
+                {comparison}
+                <dl class="totals" hidden=has_reuse>
                     <div>
                         <dt>"Packs to buy"</dt>
                         <dd>{packs}</dd>
@@ -280,7 +342,10 @@ fn Results(
                     <tbody>{product_rows}</tbody>
                 </table>
                 <ul class="notes">{notes}</ul>
-                <small>"Offcuts are not reused yet."</small>
+                <small>
+                    "Reuse: panels laid today stay, lifted and cut ones are used again where the "
+                    "lock edges allow it (heuristic). Broken panels are never reused."
+                </small>
             </div>
         </div>
     }

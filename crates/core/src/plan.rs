@@ -14,6 +14,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use crate::existing::{ExistingFloor, PanelId};
 use crate::floors::{Alignment, Floor};
 use crate::geometry::{EPSILON_MM, Point, distance_to_segment, segments_touch};
 use crate::regions::{Region, regions};
@@ -128,6 +129,9 @@ pub struct Opening {
     /// room, for the outline). `true` opens it the other way.
     #[serde(default)]
     pub opens_out: bool,
+    /// A window with two sashes that meet in the middle (drawn with two swings).
+    #[serde(default)]
+    pub double: bool,
     /// The floor on side A continues under the door.
     #[serde(default)]
     pub floor_side_a: bool,
@@ -229,6 +233,8 @@ struct PlanData {
     openings: Vec<Opening>,
     #[serde(default)]
     floors: Vec<Floor>,
+    #[serde(default)]
+    existing: Vec<ExistingFloor>,
 }
 
 impl TryFrom<PlanData> for Plan {
@@ -240,6 +246,7 @@ impl TryFrom<PlanData> for Plan {
             inner_walls: data.inner_walls,
             openings: data.openings,
             floors: data.floors,
+            existing: data.existing,
         };
         plan.validate()?;
         Ok(plan)
@@ -255,10 +262,23 @@ pub struct Plan {
     inner_walls: Vec<InnerWall>,
     openings: Vec<Opening>,
     floors: Vec<Floor>,
+    existing: Vec<ExistingFloor>,
 }
 
 impl Plan {
     // ----- reading -----
+
+    /// The floors that are laid today.
+    pub fn existing(&self) -> &[ExistingFloor] {
+        &self.existing
+    }
+
+    /// The existing floor on a region, if any.
+    pub fn existing_covering(&self, region: &Region) -> Option<usize> {
+        self.existing
+            .iter()
+            .position(|floor| floor.regions.iter().any(|&seed| region.contains(seed)))
+    }
 
     /// The floors.
     pub fn floors(&self) -> &[Floor] {
@@ -375,6 +395,29 @@ impl Plan {
         })
     }
 
+    /// All swings of an opening: one, or two for a double window, each sash
+    /// hinged at its own end and meeting in the middle.
+    pub fn swings(&self, opening: &Opening) -> Vec<Swing> {
+        if !opening.double {
+            return self.swing(opening).into_iter().collect();
+        }
+        let half = Opening {
+            width_mm: opening.width_mm / 2.0,
+            double: false,
+            flip_hinge: false,
+            ..*opening
+        };
+        let other = Opening {
+            offset_mm: opening.offset_mm + half.width_mm,
+            flip_hinge: true,
+            ..half
+        };
+        [self.swing(&half), self.swing(&other)]
+            .into_iter()
+            .flatten()
+            .collect()
+    }
+
     /// The wall closest to `point`, if one is within `max_distance`.
     pub fn nearest_wall(&self, point: Point, max_distance: f64) -> Option<WallHit> {
         self.walls()
@@ -408,8 +451,13 @@ impl Plan {
         for floor in &mut floors {
             floor.regions.clear();
         }
+        let mut existing = std::mem::take(&mut self.existing);
+        for floor in &mut existing {
+            floor.regions.clear();
+        }
         *self = Plan {
             floors,
+            existing,
             ..Plan::default()
         };
     }
@@ -633,6 +681,68 @@ impl Plan {
         })
     }
 
+    // ----- changing: existing floors -----
+
+    /// Adds a floor that is laid today. Returns its number.
+    pub fn add_existing(&mut self, floor: ExistingFloor) -> Result<usize, PlanError> {
+        self.change(|plan| plan.existing.push(floor))?;
+        Ok(self.existing.len() - 1)
+    }
+
+    /// Replaces an existing floor.
+    pub fn set_existing(&mut self, index: usize, floor: ExistingFloor) -> Result<(), PlanError> {
+        if index >= self.existing.len() {
+            return Err(PlanError::NotFound);
+        }
+        self.change(|plan| plan.existing[index] = floor)
+    }
+
+    /// Removes an existing floor. Floors that followed it start in their own corner.
+    pub fn remove_existing(&mut self, index: usize) -> Result<(), PlanError> {
+        if index >= self.existing.len() {
+            return Err(PlanError::NotFound);
+        }
+        self.change(|plan| {
+            plan.existing.remove(index);
+            for floor in &mut plan.floors {
+                floor.alignment = match floor.alignment {
+                    Alignment::Existing(other) if other == index => Alignment::Own,
+                    Alignment::Existing(other) if other > index => Alignment::Existing(other - 1),
+                    same => same,
+                };
+            }
+        })
+    }
+
+    /// Puts a region under an existing floor, or under none with `None`.
+    pub fn assign_existing_region(
+        &mut self,
+        region: usize,
+        floor: Option<usize>,
+    ) -> Result<(), PlanError> {
+        let found = regions(self);
+        let region = found.get(region).ok_or(PlanError::NotFound)?;
+        if floor.is_some_and(|index| index >= self.existing.len()) {
+            return Err(PlanError::NotFound);
+        }
+        self.change(|plan| {
+            for other in &mut plan.existing {
+                other.regions.retain(|&seed| !region.contains(seed));
+            }
+            if let Some(index) = floor {
+                plan.existing[index].regions.push(region.label_point);
+            }
+        })
+    }
+
+    /// Marks a panel of an existing floor as broken, or whole again.
+    pub fn toggle_broken(&mut self, floor: usize, panel: PanelId) -> Result<(), PlanError> {
+        if floor >= self.existing.len() {
+            return Err(PlanError::NotFound);
+        }
+        self.change(|plan| plan.existing[floor].toggle_broken(panel))
+    }
+
     /// Puts a region under a floor, or under no floor with `None`. A region has
     /// at most one floor, so it is taken away from the one that had it.
     pub fn assign_region(&mut self, region: usize, floor: Option<usize>) -> Result<(), PlanError> {
@@ -763,14 +873,25 @@ impl Plan {
             for _ in 0..=self.floors.len() {
                 match self.floors[current].alignment {
                     Alignment::Own => break,
+                    Alignment::Existing(old) if old < self.existing.len() => break,
+                    Alignment::Existing(_) => return Err(PlanError::BadAlignment),
                     Alignment::Continue(other) if other < self.floors.len() && other != current => {
                         current = other;
                     }
                     Alignment::Continue(_) => return Err(PlanError::BadAlignment),
                 }
             }
-            if self.floors[current].alignment != Alignment::Own {
+            if matches!(self.floors[current].alignment, Alignment::Continue(_)) {
                 return Err(PlanError::BadAlignment);
+            }
+        }
+        for floor in &self.existing {
+            let points = floor.regions.iter().chain(std::iter::once(&floor.shift));
+            if points
+                .into_iter()
+                .any(|p| !p.x.is_finite() || !p.y.is_finite())
+            {
+                return Err(PlanError::InvalidNumber);
             }
         }
         Ok(())

@@ -80,6 +80,7 @@ fn doors_do_not_join_regions() {
         width_mm: 900.0,
         flip_hinge: false,
         opens_out: false,
+        double: false,
         floor_side_a: true,
         floor_side_b: true,
     })

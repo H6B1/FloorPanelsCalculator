@@ -16,6 +16,7 @@
 pub mod area;
 pub mod doorways;
 pub mod estimate;
+pub mod existing;
 pub mod floors;
 pub mod geometry;
 pub mod layout;
@@ -24,12 +25,14 @@ pub mod pattern;
 pub mod plan;
 pub mod project;
 pub mod regions;
+pub mod reuse;
 pub mod settings;
 pub mod summary;
 
 pub use area::{Area, AreaError};
 pub use doorways::{Doorway, doorway};
 pub use estimate::{Estimate, EstimateError, FloorEstimate, ProductEstimate, estimate};
+pub use existing::{ExistingFloor, ExistingLayout, PanelId, lay_existing};
 pub use floors::{Alignment, Floor};
 pub use geometry::{Mirror, Point, Rect, distance_to_segment, rotate, segments_touch};
 pub use layout::{
@@ -43,5 +46,6 @@ pub use plan::{
 };
 pub use project::{PROJECT_VERSION, Project, ProjectError};
 pub use regions::{Region, regions};
+pub use reuse::PanelUse;
 pub use settings::{OffsetMode, PatternSpec, Price, PriceUnit, Product, Settings, StartCorner};
 pub use summary::{Summary, SummaryError};

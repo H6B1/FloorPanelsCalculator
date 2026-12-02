@@ -1,7 +1,7 @@
 {
   "description": "The same wall, with a floor on each side. Each starts in its own corner. Same product, so the packs are shared: 60 panels need 8 packs.",
   "project": {
-    "version": 3,
+    "version": 4,
     "plan": {
       "outline": [
         {

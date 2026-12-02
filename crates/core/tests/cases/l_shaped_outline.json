@@ -1,7 +1,7 @@
 {
   "description": "4000 x 3000 mm floor with a 2000 x 1000 mm notch.",
   "project": {
-    "version": 3,
+    "version": 4,
     "plan": {
       "outline": [
         {

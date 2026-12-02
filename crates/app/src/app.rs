@@ -160,7 +160,7 @@ pub fn App() -> impl IntoView {
         // typed or drawn is lost when switching.
         <main>
             <section hidden=move || screen.get() != Screen::Plan>
-                <PlanEditor editor view_box />
+                <PlanEditor editor view_box settings=Signal::derive(move || project.with(|p| p.settings.clone())) />
             </section>
             <section hidden=move || screen.get() != Screen::Panels>
                 <Panels form plan visible=Signal::derive(move || screen.get() == Screen::Panels) />

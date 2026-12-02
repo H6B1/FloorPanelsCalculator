@@ -1,14 +1,18 @@
 //! The drawing area: shows the plan and reports mouse actions.
 
-use floor_core::{OpeningKind, Plan, Point, WallRef, regions};
+use floor_core::{
+    Alignment, OpeningKind, Plan, Point, Settings, Wall, WallRef, lay_existing, regions,
+};
 use leptos::prelude::*;
 use leptos::{ev, svg};
 
+use super::floor_marker::marker;
+use super::labels::{Text, declutter, outside, upright};
 use super::snap::{angle, directions_of, guide_lines, round_angle, snap_with};
 use super::state::{EditorState, Handle, Item, Tool, ToolInput};
 use super::view::ViewBox;
 use crate::preferences::prefs;
-use crate::preview::{point_list, swing_path};
+use crate::preview::{floor_transform, point_list, swing_paths};
 use crate::units::Units;
 
 /// One step of the mouse wheel changes the zoom by this factor.
@@ -20,6 +24,8 @@ pub fn Canvas(
     view_box: RwSignal<ViewBox>,
     /// Settings of the drawing tools, if the typed text is valid.
     tool_input: Signal<Option<ToolInput>>,
+    /// Project rules; they decide where existing panels lie.
+    settings: Signal<Settings>,
 ) -> impl IntoView {
     // A reference to the SVG element, to ask the browser where it is on screen.
     let element = NodeRef::<svg::Svg>::new();
@@ -85,6 +91,11 @@ pub fn Canvas(
                 editor.update(|e| e.begin_drag(point, view.tolerance()));
                 return;
             }
+            if editor.with_untracked(|e| e.tool) == Tool::Broken {
+                let rules = settings.get_untracked();
+                editor.update(|e| e.mark_broken(point, &rules));
+                return;
+            }
             let Some(input) = tool_input.get_untracked() else {
                 editor.update(|e| {
                     e.message = Some(String::from("Check the numbers of the tool."));
@@ -121,7 +132,7 @@ pub fn Canvas(
             }
             // The drawing tools show where the next point would go.
             let point = editor.with_untracked(|e| match e.tool {
-                Tool::Outline => snap_with(
+                Tool::Outline if e.plan.outline().is_empty() => snap_with(
                     raw,
                     &e.draft,
                     &[],
@@ -197,9 +208,12 @@ pub fn Canvas(
                 editor.with(|e| draw_plan(e, view, units))
             }}
             {move || {
+                let rules = settings.get();
+                editor.with(|e| draw_existing(e, &rules))
+            }}
+            {move || {
                 let view = view_box.get();
-                let units = prefs().units.get();
-                editor.with(|e| draw_selection(e, mouse.get(), view, units))
+                editor.with(|e| draw_selection(e, mouse.get(), view))
             }}
             {move || {
                 let view = view_box.get();
@@ -248,21 +262,11 @@ fn draw_plan(editor: &EditorState, view: ViewBox, units: Units) -> impl IntoView
             view! { <path class=class d=d fill-rule="evenodd" /> }
         })
         .collect_view();
-    let region_labels = found
-        .iter()
-        .enumerate()
-        .map(|(index, region)| {
-            let floor = plan
-                .floor_covering(region)
-                .map_or(String::from("no floor"), |f| plan.floors()[f].name.clone());
-            let text = format!(
-                "Region {} · {:.2} m² · {floor}",
-                index + 1,
-                region.area_mm2 / 1e6
-            );
-            label(region.label_point, size, text)
-        })
-        .collect_view();
+    let region_texts = found.iter().enumerate().map(|(index, region)| Text {
+        at: region.label_point,
+        text: format!("Region {}\n{:.2} m²", index + 1, region.area_mm2 / 1e6),
+        angle: 0.0,
+    });
 
     let outline = (!plan.outline().is_empty()).then(|| {
         let class = if editor.selection == Some(Item::Outline) {
@@ -272,13 +276,29 @@ fn draw_plan(editor: &EditorState, view: ViewBox, units: Units) -> impl IntoView
         };
         view! { <polygon class=class points=point_list(plan.outline()) /> }
     });
-    let outline_lengths = (0..plan.outline().len())
-        .filter_map(|index| {
-            let wall = plan.wall(WallRef::Outline(index))?;
-            let text = format!("#{} · {}", index + 1, units.short(wall.length()));
-            Some(label(wall.point_at(wall.length() / 2.0), size, text))
+    let outline_texts = (0..plan.outline().len()).filter_map(|index| {
+        let wall = plan.wall(WallRef::Outline(index))?;
+        // Outside the plan, along the wall, never upside down.
+        let middle = wall.point_at(wall.length() / 2.0);
+        Some(Text {
+            at: outside(plan.outline(), middle, wall.normal(), size * 1.6),
+            text: units.short(wall.length()),
+            angle: upright(wall.angle_deg()),
         })
-        .collect_view();
+    });
+    // Most important first: what is selected, then the outline, then the regions.
+    // What would cover an earlier text is left out.
+    let texts = declutter(
+        selection_texts(editor, size, units)
+            .into_iter()
+            .chain(outline_texts)
+            .chain(region_texts)
+            .collect(),
+        size,
+    )
+    .into_iter()
+    .map(|t| label_turned(t.at, size, t.text, t.angle))
+    .collect_view();
 
     let inner_walls = plan
         .inner_walls()
@@ -321,7 +341,7 @@ fn draw_plan(editor: &EditorState, view: ViewBox, units: Units) -> impl IntoView
             } else {
                 kind.to_string()
             };
-            let arc = plan.swing(opening).map(|s| swing_path(&s));
+            let arc = swing_paths(plan, opening);
             // A hole in a thick wall is drawn by painting the wall away.
             let hole = matches!(opening.host, WallRef::Inner(_)).then(|| {
                 let thickness = plan.thickness_of(opening.host);
@@ -344,14 +364,144 @@ fn draw_plan(editor: &EditorState, view: ViewBox, units: Units) -> impl IntoView
         })
         .collect_view();
 
+    // Where each floor starts and which way its rows run.
+    let markers = (0..plan.floors().len())
+        .filter_map(|index| {
+            // A floor that continues another one follows its pattern.
+            let mut source = index;
+            while let Alignment::Continue(other) = plan.floors()[source].alignment {
+                source = other;
+            }
+            let pattern = &plan.floors()[source].pattern;
+            let direction = pattern.row_direction_deg;
+            let rings: Vec<Vec<Point>> = found
+                .iter()
+                .filter(|region| plan.floor_covering(region) == Some(index))
+                .flat_map(|region| region.rings())
+                .collect();
+            let m = marker(
+                &rings,
+                direction,
+                pattern.start_corner.mirror(direction),
+                size * 4.0,
+            )?;
+            let selected = editor.selection == Some(Item::Floor(index));
+            let class = if selected { "start selected" } else { "start" };
+            Some(view! {
+                <g class=class>
+                    <line x1=m.start.x y1=m.start.y x2=m.toward.x y2=m.toward.y />
+                    <circle cx=m.start.x cy=m.start.y r=size * 0.45 />
+                    <path d=arrow_head(m.start, m.toward, size * 0.9) />
+                </g>
+            })
+        })
+        .collect_view();
+
     view! {
         {region_shapes}
+        {markers}
         {outline}
         {inner_walls}
         {openings}
-        {region_labels}
-        {outline_lengths}
+        {texts}
     }
+}
+
+/// Texts about the selected wall or door: its length and angle, or the names of
+/// the two sides of a door with a tick where the floor continues.
+fn selection_texts(editor: &EditorState, size: f64, units: Units) -> Vec<Text> {
+    let plan = &editor.plan;
+    let mut texts = Vec::new();
+    match editor.selection {
+        Some(Item::Wall(host @ WallRef::Inner(_))) => {
+            if let Some(wall) = plan.wall(host) {
+                let reach = plan.thickness_of(host) / 2.0 + size * 1.2;
+                texts.push(Text {
+                    at: beside_wall(wall, reach),
+                    text: format!(
+                        "{}\n{}°",
+                        units.short(wall.length()),
+                        round_angle(wall.angle_deg())
+                    ),
+                    angle: upright(wall.angle_deg()),
+                });
+            }
+        }
+        Some(Item::Opening(index)) => {
+            let Some(opening) = plan.openings().get(index) else {
+                return texts;
+            };
+            let Some(wall) = plan.wall(opening.host) else {
+                return texts;
+            };
+            if opening.kind == OpeningKind::Door {
+                let middle = wall.point_at(opening.offset_mm + opening.width_mm / 2.0);
+                let normal = wall.normal();
+                let reach = plan.thickness_of(opening.host) / 2.0 + size * 1.6;
+                for (name, on, sign) in [
+                    ("A", opening.floor_side_a, 1.0),
+                    ("B", opening.floor_side_b, -1.0),
+                ] {
+                    texts.push(Text {
+                        at: Point::new(
+                            middle.x + normal.x * reach * sign,
+                            middle.y + normal.y * reach * sign,
+                        ),
+                        text: format!("{name}{}", if on { " ✓" } else { "" }),
+                        angle: 0.0,
+                    });
+                }
+            }
+        }
+        _ => {}
+    }
+    texts
+}
+
+/// The panels of the existing floors, while they are being looked at: with the
+/// broken-panel tool, or when an existing floor is selected. Broken ones are red.
+fn draw_existing(editor: &EditorState, settings: &Settings) -> Option<impl IntoView + use<>> {
+    let looking =
+        editor.tool == Tool::Broken || matches!(editor.selection, Some(Item::Existing(_)));
+    if !looking {
+        return None;
+    }
+    let found = regions(&editor.plan);
+    let layouts = lay_existing(editor.plan.existing(), &found, settings).ok()?;
+    let floors = layouts
+        .into_iter()
+        .map(|layout| {
+            let panels = layout
+                .layout
+                .panels
+                .iter()
+                .map(|panel| {
+                    let broken = layout.broken.iter().any(|b| {
+                        b.lattice_row == panel.lattice_row && b.column == panel.column
+                    });
+                    let class = if broken { "old-panel broken" } else { "old-panel" };
+                    let pieces = panel
+                        .pieces
+                        .iter()
+                        .map(|piece| view! { <polygon class=class points=point_list(&piece.outline) /> })
+                        .collect_view();
+                    // A cross over a broken panel.
+                    let cross = broken.then(|| {
+                        let b = panel.pieces.first().map(|p| p.bounds);
+                        b.map(|b| {
+                            view! {
+                                <line class="cross" x1=b.x y1=b.y x2=b.right() y2=b.bottom() />
+                                <line class="cross" x1=b.x y1=b.bottom() x2=b.right() y2=b.y />
+                            }
+                        })
+                    });
+                    view! { {pieces} {cross} }
+                })
+                .collect_view();
+            view! { <g transform=floor_transform(layout.direction_deg, layout.mirror)>{panels}</g> }
+        })
+        .collect_view();
+    Some(floors)
 }
 
 /// Handles, the highlight under the mouse, and what is selected.
@@ -359,7 +509,6 @@ fn draw_selection(
     editor: &EditorState,
     mouse: Option<Point>,
     view: ViewBox,
-    units: Units,
 ) -> impl IntoView + use<> {
     let plan = &editor.plan;
     let size = view.text_size();
@@ -425,48 +574,10 @@ fn draw_selection(
         .flatten();
 
     let selected = editor.selection.and_then(|item| highlight(item, "pick"));
-    // Everything about the selected wall that the properties talk about.
-    let extra = editor.selection.and_then(|item| match item {
-        Item::Wall(host @ WallRef::Inner(_)) => {
-            let wall = plan.wall(host)?;
-            let text = format!(
-                "Wall · {} · {}°",
-                units.short(wall.length()),
-                round_angle(wall.angle_deg())
-            );
-            Some(label(wall.point_at(wall.length() / 2.0), size, text).into_any())
-        }
-        Item::Opening(index) => {
-            let opening = plan.openings().get(index)?;
-            let wall = plan.wall(opening.host)?;
-            // Names of the two sides, with a tick where the floor continues.
-            let middle = wall.point_at(opening.offset_mm + opening.width_mm / 2.0);
-            let normal = wall.normal();
-            let reach = plan.thickness_of(opening.host) / 2.0 + size * 1.6;
-            let sides = (opening.kind == OpeningKind::Door).then(|| {
-                let side = |name: &str, on: bool, sign: f64| {
-                    let at = Point::new(
-                        middle.x + normal.x * reach * sign,
-                        middle.y + normal.y * reach * sign,
-                    );
-                    let text = format!("{name}{}", if on { " ✓" } else { "" });
-                    label(at, size, text)
-                };
-                view! {
-                    {side("A", opening.floor_side_a, 1.0)}
-                    {side("B", opening.floor_side_b, -1.0)}
-                }
-            });
-            Some(sides.into_any())
-        }
-        _ => None,
-    });
-
     view! {
         {selected}
         {hovered}
         {dots}
-        {extra}
     }
 }
 
@@ -478,7 +589,8 @@ fn draw_draft(
     units: Units,
 ) -> impl IntoView + use<> {
     let size = view.text_size();
-    let drawing = matches!(editor.tool, Tool::Outline | Tool::Wall);
+    let drawing = editor.tool == Tool::Wall
+        || (editor.tool == Tool::Outline && editor.plan.outline().is_empty());
     let next = mouse.filter(|_| drawing);
 
     let mut line: Vec<Point> = editor.draft.clone();
@@ -488,11 +600,18 @@ fn draw_draft(
     let hint = editor.draft.last().zip(next).map(|(&last, next)| {
         let middle = Point::new((last.x + next.x) / 2.0, (last.y + next.y) / 2.0);
         let text = format!(
-            "{}, {}°",
+            "{}\n{}°",
             units.short(last.distance(next)),
             round_angle(angle(last, next))
         );
-        label(middle, size, text)
+        let turned = upright(angle(last, next));
+        // A little to the side, so that the text does not hide the wall.
+        let normal = Point::new(-turned.to_radians().sin(), turned.to_radians().cos());
+        let at = Point::new(
+            middle.x - normal.x * size * 1.6,
+            middle.y - normal.y * size * 1.6,
+        );
+        label_turned(at, size, text, turned)
     });
     // Dashed lines to whatever the point lines up with.
     let guides = next
@@ -517,6 +636,27 @@ fn draw_draft(
     }
 }
 
+/// A small arrow head at `to`, for a line coming from `from`.
+fn arrow_head(from: Point, to: Point, size: f64) -> String {
+    let back = angle(to, from).to_radians();
+    let wing = |turn: f64| {
+        let a = back + turn;
+        format!("{} {}", to.x + size * a.cos(), to.y + size * a.sin())
+    };
+    let spread = 0.45;
+    format!("M {} L {} {} L {}", wing(spread), to.x, to.y, wing(-spread))
+}
+
+/// A point `reach` away from the middle of `wall`, on the side that is up or left
+/// on the screen, so that text there reads naturally.
+fn beside_wall(wall: Wall, reach: f64) -> Point {
+    let middle = wall.point_at(wall.length() / 2.0);
+    let turned = upright(wall.angle_deg()).to_radians();
+    // The normal of the upright text: its top points up or to the left.
+    let up = Point::new(turned.sin(), -turned.cos());
+    Point::new(middle.x + up.x * reach, middle.y + up.y * reach)
+}
+
 /// With the corner tool: where the new corner would go.
 fn draw_corner_preview(
     editor: &EditorState,
@@ -524,7 +664,7 @@ fn draw_corner_preview(
     view: ViewBox,
     precise: bool,
 ) -> Option<impl IntoView + use<>> {
-    if editor.tool != Tool::AddPoint {
+    if editor.tool != Tool::Outline || editor.plan.outline().is_empty() {
         return None;
     }
     let hit = editor.plan.nearest_wall(mouse, view.tolerance() * 2.0)?;
@@ -553,7 +693,7 @@ fn draw_opening_preview(
     let opening = editor.placement(kind, mouse, view.tolerance(), input)?;
     let plan: &Plan = &editor.plan;
     let wall = plan.wall(opening.host)?;
-    let arc = plan.swing(&opening).map(|s| swing_path(&s));
+    let arc = swing_paths(plan, &opening);
     // Try it on a copy of the plan to know whether it is allowed.
     let allowed = plan.clone().add_opening(opening).is_ok();
 
@@ -598,11 +738,40 @@ fn ring_path(ring: &[Point]) -> String {
     path
 }
 
-/// Text centred on a point.
-fn label(at: Point, size: f64, text: String) -> impl IntoView + use<> {
+/// Text centred on a point and turned by `angle` degrees. A `\n` in the text starts a
+/// new line, one under the other.
+fn label_turned(at: Point, size: f64, text: String, angle: f64) -> impl IntoView + use<> {
+    let lines: Vec<String> = text.lines().map(String::from).collect();
+    let line_height = size * 1.15;
+    // The block of lines is centred on the point.
+    let first = -(lines.len() as f64 - 1.0) / 2.0 * line_height;
+    // All lines are drawn twice: first an outline in the background colour, then
+    // the text itself. Drawn in one go, the outline of a line would cover the line
+    // above it.
+    let spans = |lines: Vec<String>| {
+        lines
+            .into_iter()
+            .enumerate()
+            .map(|(index, line)| {
+                let dy = if index == 0 { first } else { line_height };
+                view! { <tspan x=at.x dy=dy>{line}</tspan> }
+            })
+            .collect_view()
+    };
+    let turn = format!("rotate({angle} {} {})", at.x, at.y);
     view! {
-        <text class="label" x=at.x y=at.y font-size=size stroke-width=size * 0.25>
-            {text}
+        <text
+            class="text-halo"
+            x=at.x
+            y=at.y
+            font-size=size
+            stroke-width=size * 0.2
+            transform=turn.clone()
+        >
+            {spans(lines.clone())}
+        </text>
+        <text class="text-ink" x=at.x y=at.y font-size=size transform=turn>
+            {spans(lines)}
         </text>
     }
 }

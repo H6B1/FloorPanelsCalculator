@@ -1,7 +1,7 @@
 {
   "description": "Left floor with 1000 x 200 mm panels, 8 per pack: 40 panels, 5 packs. Right floor with 500 x 200 mm panels, 12 per pack, in its own corner: 4 panels per row (the last cut), 40 panels, 4 packs.",
   "project": {
-    "version": 3,
+    "version": 4,
     "plan": {
       "outline": [
         {

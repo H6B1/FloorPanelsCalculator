@@ -1,7 +1,7 @@
 {
   "description": "A 100 mm wall splits 6010 x 2010 mm into two regions, and one floor covers both on one grid. Left 3950 x 2000 mm, right 1940 x 2000 mm: 6 panels per row, 2 cut.",
   "project": {
-    "version": 3,
+    "version": 4,
     "plan": {
       "outline": [
         {

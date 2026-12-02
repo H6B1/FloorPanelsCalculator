@@ -133,6 +133,13 @@ pub struct Settings {
     pub min_piece_mm: f64,
     /// Narrower rows are reported.
     pub min_row_width_mm: f64,
+    /// Width of a saw cut. Material lost with every cut when panels are reused.
+    #[serde(default = "default_kerf")]
+    pub saw_kerf_mm: f64,
+}
+
+fn default_kerf() -> f64 {
+    2.0
 }
 
 impl Default for Settings {
@@ -142,6 +149,7 @@ impl Default for Settings {
             spare_percent: 5.0,
             min_piece_mm: 300.0,
             min_row_width_mm: 50.0,
+            saw_kerf_mm: 2.0,
         }
     }
 }

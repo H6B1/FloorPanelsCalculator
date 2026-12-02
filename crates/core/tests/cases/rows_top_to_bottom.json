@@ -1,7 +1,7 @@
 {
   "description": "The same rectangle with rows turned by 90 degrees: 20 rows of 2 panels.",
   "project": {
-    "version": 3,
+    "version": 4,
     "plan": {
       "outline": [
         {

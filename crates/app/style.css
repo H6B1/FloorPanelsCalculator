@@ -553,6 +553,7 @@ button.link {
   fill: currentcolor;
   stroke: Canvas;
   paint-order: stroke;
+  stroke-linejoin: round;
   text-anchor: middle;
   dominant-baseline: middle;
   vector-effect: none;
@@ -770,3 +771,134 @@ td {
 .dialog select {
   width: 11rem;
 }
+
+/* Start corner (dot) and row direction (arrow) of a floor. */
+.canvas .start line,
+.canvas .start path {
+  stroke: #1f5fbf;
+  stroke-width: 2;
+  fill: none;
+  pointer-events: none;
+}
+
+.canvas .start circle {
+  fill: #1f5fbf;
+  pointer-events: none;
+}
+
+.canvas .start.selected line,
+.canvas .start.selected path {
+  stroke-width: 3;
+}
+
+/* Panels of the existing floor, seen with the broken-panel tool. */
+.canvas .old-panel {
+  fill: #b9a27a;
+  fill-opacity: 0.45;
+  stroke: #7a6a4a;
+  stroke-width: 1;
+  pointer-events: none;
+}
+
+.canvas .old-panel.broken {
+  fill: #d33a2c;
+  fill-opacity: 0.55;
+}
+
+.canvas .cross {
+  stroke: #8f1d12;
+  stroke-width: 2;
+  pointer-events: none;
+}
+
+/* The broken-panel tool is red when it is on, like a bin. */
+.toolbar button.danger[aria-pressed="true"] {
+  background: #c0392b;
+  border-color: #962d22;
+  color: #fff;
+}
+
+/* With existing floors: panels that stay are green, reused ones blue. */
+.preview .piece.kept {
+  fill: #9cc89b;
+  stroke: #2f6b2e;
+}
+
+.preview .piece.reused {
+  fill: #8fb8e0;
+  stroke: #24557f;
+}
+
+.legend {
+  display: flex;
+  gap: 0.75rem;
+  margin: 0.25rem 0 0;
+  font-size: 0.8rem;
+}
+
+.legend i {
+  display: inline-block;
+  width: 0.8rem;
+  height: 0.8rem;
+  margin-right: 0.25rem;
+  border: 1px solid #666;
+  vertical-align: middle;
+}
+
+.legend .kept {
+  background: #9cc89b;
+}
+
+.legend .reused {
+  background: #8fb8e0;
+}
+
+.legend .buy {
+  background: #d9b98c;
+}
+
+.compare th,
+.compare td {
+  padding-right: 1rem;
+}
+
+.compare td {
+  font-weight: 600;
+}
+
+/* Text on the plan: an outline in the background colour and the text on top. */
+.canvas .text-halo,
+.canvas .text-ink {
+  text-anchor: middle;
+  dominant-baseline: middle;
+  vector-effect: none;
+  pointer-events: none;
+}
+
+.canvas .text-halo {
+  fill: none;
+  stroke: Canvas;
+  stroke-linejoin: round;
+}
+
+.canvas .text-ink {
+  fill: currentcolor;
+  stroke: none;
+}
+
+/* The colour of a floor in the object list, the same as on the plan. */
+.swatch {
+  display: inline-block;
+  width: 0.65rem;
+  height: 0.65rem;
+  margin-right: 0.4rem;
+  border-radius: 2px;
+  vertical-align: baseline;
+}
+
+.swatch.floor-0 { background: rgb(217 185 140); }
+.swatch.floor-1 { background: rgb(120 180 200); }
+.swatch.floor-2 { background: rgb(150 200 130); }
+.swatch.floor-3 { background: rgb(220 150 170); }
+.swatch.floor-4 { background: rgb(190 170 220); }
+.swatch.floor-5 { background: rgb(230 205 110); }

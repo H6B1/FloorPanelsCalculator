@@ -7,14 +7,17 @@ use geo::{MultiPolygon, Polygon, unary_union};
 
 use crate::area::Area;
 use crate::doorways::doorway;
+use crate::existing::{ExistingLayout, PanelId, lay_existing, straight_pattern};
 use crate::floors::Alignment;
-use crate::geometry::{Mirror, Point};
+use crate::geometry::{Mirror, Point, Rect};
+use crate::layout::PlacedPanel;
 use crate::layout::{Layout, LayoutError, MAX_PANELS, Warning, lay_straight, natural_origin};
 use crate::panel::PanelSpec;
 use crate::pattern::StraightPattern;
 use crate::plan::Plan;
 use crate::regions::regions;
-use crate::settings::{OffsetMode, PriceUnit, Product, Settings};
+use crate::reuse::{Candidate, Frame, PanelUse, match_panels};
+use crate::settings::{PatternSpec, PriceUnit, Product, Settings};
 use crate::summary::{Summary, SummaryError};
 
 /// The calculation for one floor.
@@ -36,6 +39,43 @@ pub struct FloorEstimate {
     pub area_m2: f64,
     /// Number of the product in [`Estimate::products`].
     pub product: usize,
+    /// Where each panel of `layout` comes from, with reuse. All new without
+    /// existing floors.
+    pub uses: Vec<PanelUse>,
+}
+
+/// What reuse changes for one product.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProductReuse {
+    /// Panels that stay where they are.
+    pub kept: usize,
+    /// Panels taken from lifted panels and offcuts.
+    pub reused: usize,
+    /// Panels still to buy, before spares.
+    pub to_buy: usize,
+    /// Spares and packs for what is still to buy.
+    pub summary: Summary,
+    /// Price of those packs, if the product has a price.
+    pub cost: Option<f64>,
+}
+
+/// The result **with** reuse, for the whole plan.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Reuse {
+    /// Panels that stay.
+    pub kept: usize,
+    /// Panels taken from lifted ones.
+    pub reused: usize,
+    /// Panels to buy, before spares.
+    pub to_buy: usize,
+    /// Spare panels.
+    pub spare_panels: usize,
+    /// Packs to buy.
+    pub packs: usize,
+    /// Area of the bought packs, in square metres.
+    pub bought_area_m2: f64,
+    /// Price, if there is one.
+    pub cost: Option<f64>,
 }
 
 /// What has to be bought of one product, for all floors that use it.
@@ -49,9 +89,12 @@ pub struct ProductEstimate {
     pub summary: Summary,
     /// Price of the packs, if the product has a price.
     pub cost: Option<f64>,
+    /// The same with reuse, if there are existing floors.
+    pub reuse: Option<ProductReuse>,
 }
 
-/// The calculation for the whole plan, **without** reusing offcuts.
+/// The calculation for the whole plan. The numbers are **without** reuse: every
+/// panel is bought. See [`Estimate::reuse`] for the other case.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Estimate {
     /// One entry per floor, in plan order.
@@ -74,6 +117,8 @@ pub struct Estimate {
     pub cost: Option<f64>,
     /// Things the user should know, such as regions without a floor.
     pub notes: Vec<String>,
+    /// The result with reuse. `None` if the plan has no existing floors.
+    pub reuse: Option<Reuse>,
 }
 
 /// Why there is no result.
@@ -127,7 +172,8 @@ struct Prepared {
 /// - A floor that continues another one is laid as if it were part of that floor:
 ///   same panels, pattern and start corner, and the same grid, so rows and joints
 ///   line up.
-/// - Everything is counted as new panels; reuse comes later.
+/// - The totals count every panel as new. If there are existing floors, the result
+///   with reuse is added (see [`crate::reuse`]).
 pub fn estimate(plan: &Plan, settings: &Settings) -> Result<Estimate, EstimateError> {
     let found = regions(plan);
     if found.is_empty() {
@@ -143,6 +189,7 @@ pub fn estimate(plan: &Plan, settings: &Settings) -> Result<Estimate, EstimateEr
     }
 
     let mut notes = Vec::new();
+    let existing_layouts = lay_existing(plan.existing(), &found, settings)?;
 
     // Which floor covers each region.
     let owner: Vec<Option<usize>> = found.iter().map(|r| plan.floor_covering(r)).collect();
@@ -200,31 +247,46 @@ pub fn estimate(plan: &Plan, settings: &Settings) -> Result<Estimate, EstimateEr
         base
     };
 
+    // The product and pattern that a floor takes over, and the existing floor
+    // whose grid it follows, if any.
+    // Panel size and pattern come from the existing floor, but the price is the one
+    // of the new floor: it is the new panels that are bought.
+    let source_of = |index: usize| -> (Product, &PatternSpec, Option<usize>) {
+        let base = &floors[base_of(index)];
+        match base.alignment {
+            Alignment::Existing(old) => {
+                let old_floor = &plan.existing()[old];
+                let product = Product {
+                    price: base.product.price,
+                    ..old_floor.product
+                };
+                (product, &old_floor.pattern, Some(old))
+            }
+            _ => (base.product, &base.pattern, None),
+        }
+    };
+
     // Product, pattern and area of every floor.
     let mut prepared = Vec::new();
     for (index, floor) in floors.iter().enumerate() {
-        let source = &floors[base_of(index)];
+        let (source_product, source_pattern, _) = source_of(index);
         let problem = |reason: String| EstimateError::Floor {
             name: floor.name.clone(),
             reason,
         };
-        if let Some(price) = source.product.price
+        if let Some(price) = source_product.price
             && !not_negative(price.amount)
         {
             return Err(problem(String::from("The price must be zero or more.")));
         }
         let spec = PanelSpec::new(
-            source.product.length_mm,
-            source.product.width_mm,
-            source.product.panels_per_pack,
+            source_product.length_mm,
+            source_product.width_mm,
+            source_product.panels_per_pack,
         )
         .map_err(|error| problem(error.to_string()))?;
-        let offsets = &source.pattern.row_offsets_mm;
-        let pattern = match source.pattern.offset_mode {
-            OffsetMode::FromPreviousRow => StraightPattern::from_steps(offsets),
-            OffsetMode::FromFirstRow => StraightPattern::new(offsets.clone()),
-        }
-        .map_err(|error| problem(error.to_string()))?;
+        let pattern =
+            straight_pattern(source_pattern).map_err(|error| problem(error.to_string()))?;
 
         let mut parts: Vec<Polygon<f64>> = found
             .iter()
@@ -248,11 +310,10 @@ pub fn estimate(plan: &Plan, settings: &Settings) -> Result<Estimate, EstimateEr
                 Area::from_shape(
                     &shape,
                     settings.wall_gap_mm,
-                    source.pattern.row_direction_deg,
-                    source
-                        .pattern
+                    source_pattern.row_direction_deg,
+                    source_pattern
                         .start_corner
-                        .mirror(source.pattern.row_direction_deg),
+                        .mirror(source_pattern.row_direction_deg),
                 )
                 .map_err(|error| problem(error.to_string()))?,
             )
@@ -276,9 +337,14 @@ pub fn estimate(plan: &Plan, settings: &Settings) -> Result<Estimate, EstimateEr
                 .as_ref()
                 .map(|area| (natural_origin(area), floors[i].shift))
         };
-        let origin = start_of(base)
+        let own = start_of(base)
             .or_else(|| start_of(index))
             .map(|(start, shift)| Point::new(start.x + shift.x, start.y + shift.y));
+        // Following an existing floor means starting where its grid starts.
+        let origin = match source_of(index).2 {
+            Some(old) => existing_layouts[old].origin.or(own),
+            None => own,
+        };
         origins.push(origin);
     }
 
@@ -301,11 +367,11 @@ pub fn estimate(plan: &Plan, settings: &Settings) -> Result<Estimate, EstimateEr
             return Err(EstimateError::Layout(LayoutError::TooManyPanels));
         }
         // Floors with the same product share packs.
-        let source = &floors[base_of(index)];
-        let group = match products.iter().position(|(p, _)| *p == source.product) {
+        let (source_product, source_pattern, _) = source_of(index);
+        let group = match products.iter().position(|(p, _)| *p == source_product) {
             Some(group) => group,
             None => {
-                products.push((source.product, Vec::new()));
+                products.push((source_product, Vec::new()));
                 products.len() - 1
             }
         };
@@ -313,16 +379,50 @@ pub fn estimate(plan: &Plan, settings: &Settings) -> Result<Estimate, EstimateEr
 
         estimates.push(FloorEstimate {
             name: floor.name.clone(),
-            direction_deg: source.pattern.row_direction_deg,
-            mirror: source
-                .pattern
+            direction_deg: source_pattern.row_direction_deg,
+            mirror: source_pattern
                 .start_corner
-                .mirror(source.pattern.row_direction_deg),
+                .mirror(source_pattern.row_direction_deg),
             warnings: layout.warnings(settings.min_piece_mm, settings.min_row_width_mm),
             area_m2: prep.area.as_ref().map_or(0.0, |a| a.area_mm2()) / 1_000_000.0,
+            uses: vec![PanelUse::Buy; layout.panels.len()],
             layout,
             product: group,
         });
+    }
+
+    // With existing floors: where does each panel come from?
+    let with_reuse = !existing_layouts.is_empty();
+    if with_reuse {
+        let planned: Vec<Candidate> = estimates
+            .iter()
+            .flat_map(|floor| {
+                let frame = Frame {
+                    direction_deg: floor.direction_deg,
+                    mirror: floor.mirror,
+                };
+                let size = products[floor.product].0;
+                floor.layout.panels.iter().map(move |panel| {
+                    candidate(panel, frame, (size.length_mm, size.width_mm), false)
+                })
+            })
+            .collect();
+        let old: Vec<Candidate> = existing_layouts
+            .iter()
+            .flat_map(existing_candidates)
+            .collect();
+        let uses = match_panels(
+            &planned,
+            &old,
+            settings.saw_kerf_mm,
+            settings.min_row_width_mm.max(10.0),
+        );
+        let mut next = 0;
+        for floor in &mut estimates {
+            let count = floor.layout.panels.len();
+            floor.uses = uses[next..next + count].to_vec();
+            next += count;
+        }
     }
 
     // Packs and price for each product.
@@ -337,6 +437,7 @@ pub fn estimate(plan: &Plan, settings: &Settings) -> Result<Estimate, EstimateEr
         bought_area_m2: 0.0,
         cost: None,
         notes,
+        reuse: None,
     };
     let mut unpriced = false;
     for (product, members) in products {
@@ -363,6 +464,60 @@ pub fn estimate(plan: &Plan, settings: &Settings) -> Result<Estimate, EstimateEr
             None => unpriced = true,
         }
 
+        // The same with reuse: only what is not kept or reused is bought.
+        let reuse = if with_reuse {
+            let count = |wanted: PanelUse| {
+                members
+                    .iter()
+                    .flat_map(|&i| &estimates[i].uses)
+                    .filter(|&&u| u == wanted)
+                    .count()
+            };
+            let to_buy_cut = members
+                .iter()
+                .flat_map(|&i| estimates[i].layout.panels.iter().zip(&estimates[i].uses))
+                .filter(|(panel, u)| **u == PanelUse::Buy && panel.is_cut())
+                .count();
+            let (kept, reused, to_buy) = (
+                count(PanelUse::Kept),
+                count(PanelUse::Reused),
+                count(PanelUse::Buy),
+            );
+            let summary = Summary::new(&spec, to_buy, to_buy_cut, area_mm2, settings.spare_percent)
+                .map_err(EstimateError::Summary)?;
+            let cost = product.price.map(|price| match price.per {
+                PriceUnit::Pack => price.amount * summary.packs as f64,
+                PriceUnit::SquareMetre => price.amount * summary.bought_area_m2,
+            });
+            let all = totals.reuse.get_or_insert(Reuse {
+                kept: 0,
+                reused: 0,
+                to_buy: 0,
+                spare_panels: 0,
+                packs: 0,
+                bought_area_m2: 0.0,
+                cost: None,
+            });
+            all.kept += kept;
+            all.reused += reused;
+            all.to_buy += to_buy;
+            all.spare_panels += summary.spare_panels;
+            all.packs += summary.packs;
+            all.bought_area_m2 += summary.bought_area_m2;
+            if let Some(cost) = cost {
+                all.cost = Some(all.cost.unwrap_or(0.0) + cost);
+            }
+            Some(ProductReuse {
+                kept,
+                reused,
+                to_buy,
+                summary,
+                cost,
+            })
+        } else {
+            None
+        };
+
         totals.panels += panels;
         totals.cut_panels += cut;
         totals.spare_panels += summary.spare_panels;
@@ -374,6 +529,7 @@ pub fn estimate(plan: &Plan, settings: &Settings) -> Result<Estimate, EstimateEr
             floors: members,
             summary,
             cost,
+            reuse,
         });
     }
     if unpriced && totals.cost.is_some() {
@@ -383,4 +539,49 @@ pub fn estimate(plan: &Plan, settings: &Settings) -> Result<Estimate, EstimateEr
     }
     totals.floors = estimates;
     Ok(totals)
+}
+
+/// A placed panel as the reuse matching sees it.
+fn candidate(panel: &PlacedPanel, frame: Frame, product: (f64, f64), broken: bool) -> Candidate {
+    let left = panel.pieces.iter().map(|p| p.bounds.x);
+    let top = panel.pieces.iter().map(|p| p.bounds.y);
+    let right = panel.pieces.iter().map(|p| p.bounds.right());
+    let bottom = panel.pieces.iter().map(|p| p.bounds.bottom());
+    let x = left.fold(f64::INFINITY, f64::min);
+    let y = top.fold(f64::INFINITY, f64::min);
+    let bounds = Rect {
+        x,
+        y,
+        length: right.fold(f64::NEG_INFINITY, f64::max) - x,
+        width: bottom.fold(f64::NEG_INFINITY, f64::max) - y,
+    };
+    let used: f64 = panel.pieces.iter().map(|p| p.area_mm2).sum();
+    Candidate {
+        frame,
+        product,
+        panel: panel.panel,
+        bounds,
+        rectangular: panel.pieces.len() == 1 && (bounds.area_mm2() - used).abs() < 1.0,
+        broken,
+    }
+}
+
+/// The panels of an existing floor as candidates for reuse.
+fn existing_candidates(old: &ExistingLayout) -> Vec<Candidate> {
+    let frame = Frame {
+        direction_deg: old.direction_deg,
+        mirror: old.mirror,
+    };
+    let product = (old.spec.length_mm(), old.spec.width_mm());
+    old.layout
+        .panels
+        .iter()
+        .map(|panel| {
+            let id = PanelId {
+                lattice_row: panel.lattice_row,
+                column: panel.column,
+            };
+            candidate(panel, frame, product, old.broken.contains(&id))
+        })
+        .collect()
 }

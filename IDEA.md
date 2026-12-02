@@ -1,6 +1,6 @@
 # Floor Panels Calculator: specification
 
-Status: **draft v0.5** (milestone R2)
+Status: **draft v0.6** (milestone R2.2). Milestones: [docs/milestones.md](docs/milestones.md)
 
 Proposals from v0.3 were accepted on 2026-11-30. Open points are in section 16.
 
@@ -224,6 +224,8 @@ can be added later without changing the core.
   commercially, if they keep the copyright notice. There is no warranty.
 
 ### Milestones
+
+The current plan is in [docs/milestones.md](docs/milestones.md); the table below is the original one.
 
 | # | Result |
 |---|--------|

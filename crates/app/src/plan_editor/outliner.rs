@@ -4,7 +4,6 @@ use floor_core::{OpeningKind, WallRef, regions};
 use leptos::prelude::*;
 
 use super::state::{EditorState, Item};
-use crate::preferences::prefs;
 
 /// One row of the list.
 fn row(
@@ -12,7 +11,11 @@ fn row(
     item: Item,
     text: String,
     selected: Option<Item>,
+    tint: Option<usize>,
 ) -> impl IntoView {
+    // The colour of the floor, as on the plan, makes floors easy to tell apart.
+    let swatch =
+        tint.map(|floor| view! { <span class=format!("swatch floor-{}", floor % 6)></span> });
     view! {
         <button
             type="button"
@@ -20,6 +23,7 @@ fn row(
             aria-pressed=(selected == Some(item)).to_string()
             on:click=move |_| editor.update(|e| e.select(Some(item)))
         >
+            {swatch}
             {text}
         </button>
     }
@@ -43,9 +47,7 @@ fn group_title(open: RwSignal<bool>, title: &'static str, count: usize) -> impl 
 #[component]
 pub fn Outliner(editor: RwSignal<EditorState>) -> impl IntoView {
     // Rebuilt when the plan or the selection changes.
-    let units = prefs().units;
-    // The unit is part of the value, so that the list is rebuilt when it changes.
-    let shown = Memo::new(move |_| editor.with(|e| (e.plan.clone(), e.selection, units.get())));
+    let shown = Memo::new(move |_| editor.with(|e| (e.plan.clone(), e.selection)));
     // Which groups are open. Kept here, so folding survives the rebuilds above.
     let outline_open = RwSignal::new(true);
     let walls_open = RwSignal::new(true);
@@ -53,39 +55,28 @@ pub fn Outliner(editor: RwSignal<EditorState>) -> impl IntoView {
     let windows_open = RwSignal::new(true);
     let regions_open = RwSignal::new(true);
     let floors_open = RwSignal::new(true);
+    let existing_open = RwSignal::new(true);
 
     view! {
         <h2>"Objects"</h2>
         {move || {
-            let (plan, selected, _) = shown.get();
-            let units = units.get_untracked();
+            let (plan, selected) = shown.get();
             if plan.outline().is_empty() {
                 return view! { <p class="hint">"Nothing yet. Draw the outline first."</p> }.into_any();
             }
             let corners = (0..plan.outline().len())
                 .map(|index| {
-                    let p = plan.outline()[index];
-                    let text = format!(
-                        "Corner {} ({}, {})",
-                        index + 1,
-                        units.field(p.x),
-                        units.field(p.y)
-                    );
-                    row(editor, Item::Corner(index), text, selected)
+                    let text = format!("Corner {}", index + 1);
+                    row(editor, Item::Corner(index), text, selected, None)
                 })
                 .collect_view();
             let walls = plan
                 .inner_walls()
                 .iter()
                 .enumerate()
-                .map(|(index, wall)| {
-                    let text = format!(
-                        "Wall {} · {} · {} thick",
-                        index + 1,
-                        units.short(wall.start.distance(wall.end)),
-                        units.short(wall.thickness_mm),
-                    );
-                    row(editor, Item::Wall(WallRef::Inner(index)), text, selected)
+                .map(|(index, _)| {
+                    let text = format!("Wall {}", index + 1);
+                    row(editor, Item::Wall(WallRef::Inner(index)), text, selected, None)
                 })
                 .collect_view();
             let openings = |kind: OpeningKind, title: &'static str| {
@@ -93,13 +84,9 @@ pub fn Outliner(editor: RwSignal<EditorState>) -> impl IntoView {
                     .iter()
                     .enumerate()
                     .filter(|(_, o)| o.kind == kind)
-                    .map(|(index, o)| {
-                        let place = match o.host {
-                            WallRef::Outline(wall) => format!("outside wall {}", wall + 1),
-                            WallRef::Inner(wall) => format!("inner wall {}", wall + 1),
-                        };
-                        let text = format!("{title} {} · {place}", index + 1);
-                        row(editor, Item::Opening(index), text, selected)
+                    .map(|(index, _)| {
+                        let text = format!("{title} {}", index + 1);
+                        row(editor, Item::Opening(index), text, selected, None)
                     })
                     .collect_view()
             };
@@ -110,15 +97,8 @@ pub fn Outliner(editor: RwSignal<EditorState>) -> impl IntoView {
                 .iter()
                 .enumerate()
                 .map(|(index, region)| {
-                    let floor = plan
-                        .floor_covering(region)
-                        .map_or(String::from("no floor"), |f| plan.floors()[f].name.clone());
-                    let text = format!(
-                        "Region {} · {:.2} m² · {floor}",
-                        index + 1,
-                        region.area_mm2 / 1e6
-                    );
-                    row(editor, Item::Region(index), text, selected)
+                    let text = format!("Region {} · {:.2} m²", index + 1, region.area_mm2 / 1e6);
+                    row(editor, Item::Region(index), text, selected, plan.floor_covering(region))
                 })
                 .collect_view();
 
@@ -136,13 +116,21 @@ pub fn Outliner(editor: RwSignal<EditorState>) -> impl IntoView {
                 .iter()
                 .enumerate()
                 .map(|(index, floor)| {
-                    let count = floor.regions.len();
-                    let unit = if count == 1 { "region" } else { "regions" };
-                    let text = format!("{} · {count} {unit}", floor.name);
-                    row(editor, Item::Floor(index), text, selected)
+                    let text = format!("{} · ({})", floor.name, floor.regions.len());
+                    row(editor, Item::Floor(index), text, selected, Some(index))
                 })
                 .collect_view();
             let floor_count = plan.floors().len();
+            let existing_rows = plan
+                .existing()
+                .iter()
+                .enumerate()
+                .map(|(index, floor)| {
+                    let text = format!("{} · ({})", floor.name, floor.regions.len());
+                    row(editor, Item::Existing(index), text, selected, None)
+                })
+                .collect_view();
+            let existing_count = plan.existing().len();
 
             // A group's rows are only there while it is open.
             let group = |open: RwSignal<bool>, rows: AnyView| {
@@ -157,8 +145,9 @@ pub fn Outliner(editor: RwSignal<EditorState>) -> impl IntoView {
                         {row(
                             editor,
                             Item::Outline,
-                            format!("Outline · {:.2} m²", plan.outline_area_m2()),
+                            String::from("Outline"),
                             selected,
+                            None,
                         )}
                         <div class="children">{corners}</div>
                     }
@@ -179,6 +168,17 @@ pub fn Outliner(editor: RwSignal<EditorState>) -> impl IntoView {
                         {floor_rows}
                         <button type="button" on:click=move |_| editor.update(EditorState::add_floor)>
                             "Add floor"
+                        </button>
+                    }
+                        .into_any(),
+                )}
+                {group_title(existing_open, "Existing floors", existing_count)}
+                {group(
+                    existing_open,
+                    view! {
+                        {existing_rows}
+                        <button type="button" on:click=move |_| editor.update(EditorState::add_existing)>
+                            "Add existing floor"
                         </button>
                     }
                         .into_any(),

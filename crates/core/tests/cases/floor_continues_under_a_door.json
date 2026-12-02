@@ -1,7 +1,7 @@
 {
   "description": "The same, with a 1000 mm door whose floor continues on both sides. The strip joins the regions, so in the 4 rows that lie inside the doorway two panels run through uncut.",
   "project": {
-    "version": 3,
+    "version": 4,
     "plan": {
       "outline": [
         {

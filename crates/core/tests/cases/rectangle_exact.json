@@ -1,7 +1,7 @@
 {
   "description": "A floor of 4000 x 2000 mm: 10 rows of 4 panels, nothing cut. Price per pack.",
   "project": {
-    "version": 3,
+    "version": 4,
     "plan": {
       "outline": [
         {

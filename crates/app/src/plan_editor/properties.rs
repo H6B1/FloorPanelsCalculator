@@ -7,11 +7,41 @@ use floor_core::{
 };
 use leptos::prelude::*;
 
+mod existing;
+
 use super::snap::{polar, round_angle};
 use super::state::{EditorState, Item, Tool};
 use crate::calculation::{number, number_list, trimmed, whole_number};
 use crate::field::{Field, LengthField};
 use crate::preferences::prefs;
+
+/// The colour of a floor on the plan, a little stronger so that it shows in lists.
+fn floor_colour(floor: usize) -> &'static str {
+    const COLOURS: [&str; 6] = [
+        "rgb(217 185 140)",
+        "rgb(120 180 200)",
+        "rgb(150 200 130)",
+        "rgb(220 150 170)",
+        "rgb(190 170 220)",
+        "rgb(230 205 110)",
+    ];
+    COLOURS[floor % COLOURS.len()]
+}
+
+/// The style of a list entry: its "■" takes the colour of the floor.
+fn option_colour(floor: usize) -> String {
+    format!("color: {}", floor_colour(floor))
+}
+
+/// A small square in the colour of a floor, shown next to a list. Nothing if there
+/// is no floor.
+fn swatch(floor: RwSignal<Option<usize>>) -> impl IntoView {
+    move || {
+        floor.get().map(|floor| {
+            view! { <span class="swatch" style=format!("background: {}", floor_colour(floor))></span> }
+        })
+    }
+}
 
 /// Changes the plan; a refused change shows its reason.
 fn edit(editor: RwSignal<EditorState>, change: impl FnOnce(&mut Plan) -> Result<(), PlanError>) {
@@ -133,6 +163,7 @@ pub fn Properties(
     window_width: RwSignal<String>,
     from_corner: RwSignal<String>,
     thickness: RwSignal<String>,
+    double_window: RwSignal<bool>,
 ) -> impl IntoView {
     // Rebuilt when the tool, the selection or the plan changes.
     let units = prefs().units;
@@ -156,7 +187,15 @@ pub fn Properties(
         {move || {
             let (tool, selection, plan, _, _) = shown.get();
             if tool != Tool::Select {
-                return tool_options(editor, tool, door_width, window_width, from_corner, thickness)
+                return tool_options(
+                    editor,
+                    tool,
+                    door_width,
+                    window_width,
+                    from_corner,
+                    thickness,
+                    double_window,
+                )
                     .into_any();
             }
             match selection {
@@ -181,6 +220,9 @@ pub fn Properties(
                 }
                 Some(Item::Region(region)) => region_properties(editor, &plan, region).into_any(),
                 Some(Item::Floor(floor)) => floor_properties(editor, &plan, floor).into_any(),
+                Some(Item::Existing(floor)) => {
+                    existing::existing_properties(editor, &plan, floor).into_any()
+                }
             }
         }}
     }
@@ -194,9 +236,21 @@ fn tool_options(
     window_width: RwSignal<String>,
     from_corner: RwSignal<String>,
     thickness: RwSignal<String>,
+    double_window: RwSignal<bool>,
 ) -> impl IntoView {
     match tool {
         Tool::Select => ().into_any(),
+        Tool::Outline if editor.with_untracked(|e| !e.plan.outline().is_empty()) => view! {
+            <fieldset>
+                <legend>"Outline"</legend>
+                <small>
+                    "Click on a wall of the outline to add a corner there, then switch to "
+                    "Select and drag it. This turns a rectangle into an L-shape. "
+                    "To remove a corner, select it and press Delete."
+                </small>
+            </fieldset>
+        }
+        .into_any(),
         Tool::Outline => outline_tool(editor).into_any(),
         Tool::Wall => view! {
             <fieldset>
@@ -209,13 +263,13 @@ fn tool_options(
             </fieldset>
         }
         .into_any(),
-        Tool::AddPoint => view! {
+        Tool::Broken => view! {
             <fieldset>
-                <legend>"Add a corner"</legend>
+                <legend>"Broken panels"</legend>
                 <small>
-                    "Click on a wall of the outline to put a corner there, then switch to "
-                    "Select and drag it. This turns a rectangle into an L-shape. "
-                    "To remove a corner, select it and press Delete."
+                    "The panels of the existing floors are shown. Click a panel to mark it as "
+                    "broken (red, with a cross), click it again to make it whole. Broken panels "
+                    "are replaced and never reused. Right click or Escape to stop."
                 </small>
             </fieldset>
         }
@@ -230,6 +284,17 @@ fn tool_options(
                     <legend>{legend}</legend>
                     <LengthField label="Width" value=width />
                     <LengthField label="From closest corner" value=from_corner />
+                    {(kind == OpeningKind::Window)
+                        .then(|| view! {
+                            <label class="choice">
+                                <input
+                                    type="checkbox"
+                                    prop:checked=move || double_window.get()
+                                    on:change=move |event| double_window.set(event_target_checked(&event))
+                                />
+                                <span>"Double window (two sashes)"</span>
+                            </label>
+                        })}
                     <small>
                         "Point at a wall to see the preview, then click. "
                         "Leave the distance empty to follow the mouse."
@@ -609,12 +674,21 @@ fn opening_properties(editor: RwSignal<EditorState>, plan: &Plan, index: usize) 
                 "mm",
                 with(|o, typed, _| o.width_mm = typed),
             )}
-            {toggle_input(
-                editor,
-                "Hinge on the other side",
-                opening.flip_hinge,
-                flag(|o, on| o.flip_hinge = on),
-            )}
+            // A double window has a sash on each side: nothing to flip.
+            {(!opening.double)
+                .then(|| toggle_input(
+                    editor,
+                    "Hinge on the other side",
+                    opening.flip_hinge,
+                    flag(|o, on| o.flip_hinge = on),
+                ))}
+            {(opening.kind == OpeningKind::Window)
+                .then(|| toggle_input(
+                    editor,
+                    "Double window",
+                    opening.double,
+                    flag(|o, on| o.double = on),
+                ))}
             {toggle_input(
                 editor,
                 "Opens the other way",
@@ -643,15 +717,22 @@ fn region_properties(editor: RwSignal<EditorState>, plan: &Plan, index: usize) -
         .enumerate()
         .map(|(number, floor)| {
             view! {
-                <option value=number.to_string() prop:selected=chosen == Some(number)>
-                    {floor.name.clone()}
+                <option
+                    value=number.to_string()
+                    prop:selected=chosen == Some(number)
+                    style=option_colour(number)
+                >
+                    {format!("■ {}", floor.name)}
                 </option>
             }
         })
         .collect_view();
 
+    // The square next to the list follows the choice at once.
+    let shown = RwSignal::new(chosen);
     let choose = move |event: leptos::ev::Event| {
         let value = event_target_value(&event);
+        shown.set(value.parse::<usize>().ok());
         editor.update(|e| {
             if value == "new" {
                 // A new floor and the region under it count as one step.
@@ -672,16 +753,60 @@ fn region_properties(editor: RwSignal<EditorState>, plan: &Plan, index: usize) -
         });
     };
 
+    // The floor that is laid there today.
+    let old = plan.existing_covering(region);
+    let old_options = plan
+        .existing()
+        .iter()
+        .enumerate()
+        .map(|(number, floor)| {
+            view! {
+                <option value=number.to_string() prop:selected=old == Some(number)>
+                    {floor.name.clone()}
+                </option>
+            }
+        })
+        .collect_view();
+    let choose_old = move |event: leptos::ev::Event| {
+        let value = event_target_value(&event);
+        editor.update(|e| {
+            if value == "new" {
+                let new = EditorState::new_existing(&e.plan);
+                let mut added = None;
+                if e.edit(|plan| {
+                    let floor = plan.add_existing(new)?;
+                    plan.assign_existing_region(index, Some(floor))?;
+                    added = Some(floor);
+                    Ok(())
+                }) {
+                    e.selection = added.map(Item::Existing);
+                }
+            } else {
+                let floor = value.parse::<usize>().ok();
+                e.edit(|plan| plan.assign_existing_region(index, floor));
+            }
+        });
+    };
+
     view! {
         <fieldset>
             <legend>{format!("Region {}", index + 1)}</legend>
             <p>{format!("Area {:.2} m².", region.area_mm2 / 1e6)}</p>
             <label>
                 <span>"Floor"</span>
+                {swatch(shown)}
                 <select on:change=choose>
                     <option value="" prop:selected=chosen.is_none()>"No floor"</option>
                     {options}
                     <option value="new">"New floor…"</option>
+                </select>
+            </label>
+            <label>
+                <span>"Laid today"</span>
+                <select on:change=choose_old>
+                    <option value="" prop:selected=old.is_none()>"Nothing"</option>
+                    {old_options}
+                    <option value="new">"New existing floor…"</option>
                 </select>
             </label>
             <small>
@@ -884,9 +1009,25 @@ fn floor_properties(editor: RwSignal<EditorState>, plan: &Plan, index: usize) ->
 
     // Which floor the pattern continues.
     let continues = match floor.alignment {
-        Alignment::Own => None,
+        Alignment::Own | Alignment::Existing(_) => None,
         Alignment::Continue(other) => Some(other),
     };
+    let follows_existing = match floor.alignment {
+        Alignment::Existing(old) => Some(old),
+        _ => None,
+    };
+    let old_floors = plan
+        .existing()
+        .iter()
+        .enumerate()
+        .map(|(number, old)| {
+            view! {
+                <option value=format!("e{number}") prop:selected=follows_existing == Some(number)>
+                    {format!("Existing: {}", old.name)}
+                </option>
+            }
+        })
+        .collect_view();
     let others = plan
         .floors()
         .iter()
@@ -894,23 +1035,44 @@ fn floor_properties(editor: RwSignal<EditorState>, plan: &Plan, index: usize) ->
         .filter(|&(number, _)| number != index)
         .map(|(number, other)| {
             view! {
-                <option value=number.to_string() prop:selected=continues == Some(number)>
-                    {other.name.clone()}
+                <option
+                    value=format!("f{number}")
+                    prop:selected=continues == Some(number)
+                    style=option_colour(number)
+                >
+                    {format!("■ {}", other.name)}
                 </option>
             }
         })
         .collect_view();
+    let shown_start = RwSignal::new(continues);
     let alignment = view! {
         <label>
             <span>"Pattern starts"</span>
+            {swatch(shown_start)}
             <select on:change=move |event| {
-                let alignment = event_target_value(&event)
-                    .parse::<usize>()
-                    .map_or(Alignment::Own, Alignment::Continue);
+                // "f2": continue floor 3; "e0": follow the first existing floor.
+                let chosen = event_target_value(&event);
+                let number = chosen.get(1..).and_then(|n| n.parse::<usize>().ok());
+                shown_start.set(match (chosen.chars().next(), number) {
+                    (Some('f'), Some(n)) => Some(n),
+                    _ => None,
+                });
+                let alignment = match (chosen.chars().next(), number) {
+                    (Some('f'), Some(n)) => Alignment::Continue(n),
+                    (Some('e'), Some(n)) => Alignment::Existing(n),
+                    _ => Alignment::Own,
+                };
                 edit(editor, |plan| change_floor(plan, index, |f| f.alignment = alignment));
             }>
-                <option value="own" prop:selected=continues.is_none()>"In its own corner"</option>
+                <option
+                    value="own"
+                    prop:selected=continues.is_none() && follows_existing.is_none()
+                >
+                    "In its own corner"
+                </option>
                 {others}
+                {old_floors}
             </select>
         </label>
     };
@@ -943,6 +1105,11 @@ fn floor_properties(editor: RwSignal<EditorState>, plan: &Plan, index: usize) ->
         </label>
     };
 
+    // Panels, pattern and start corner come from another floor.
+    let adopts = continues.is_some() || follows_existing.is_some();
+    let existing_name = follows_existing
+        .and_then(|old| plan.existing().get(old))
+        .map(|old| old.name.clone());
     let group = |name: &str| format!("{name}-{index}");
     view! {
         <fieldset>
@@ -965,6 +1132,7 @@ fn floor_properties(editor: RwSignal<EditorState>, plan: &Plan, index: usize) ->
         {(continues.is_none()).then(|| view! {
         <fieldset>
             <legend>"Panels"</legend>
+            {(!adopts).then(|| view! {
             {floor_field(editor, index, "Length", floor.product.length_mm, "mm", |f, v| {
                 f.product.length_mm = v;
             })}
@@ -972,6 +1140,7 @@ fn floor_properties(editor: RwSignal<EditorState>, plan: &Plan, index: usize) ->
                 f.product.width_mm = v;
             })}
             {value_input_whole(editor, index, floor.product.panels_per_pack)}
+            })}
             {price_input}
             {floor_choice(
                 editor,
@@ -998,6 +1167,7 @@ fn floor_properties(editor: RwSignal<EditorState>, plan: &Plan, index: usize) ->
                 },
             )}
         </fieldset>
+        {(!adopts).then(|| view! {
         <fieldset>
             <legend>"Pattern"</legend>
             {floor_choice(
@@ -1037,6 +1207,16 @@ fn floor_properties(editor: RwSignal<EditorState>, plan: &Plan, index: usize) ->
             </small>
         </fieldset>
         })}
+        })}
+        {existing_name.map(|name| view! {
+            <fieldset>
+                <legend>"Panels and pattern"</legend>
+                <p>
+                    "Laid on the grid of " {name}
+                    " with its panels, pattern and start corner, so its panels can stay. Change them there."
+                </p>
+            </fieldset>
+        })}
         {continues.map(|other| view! {
             <fieldset>
                 <legend>"Panels and pattern"</legend>
@@ -1050,7 +1230,7 @@ fn floor_properties(editor: RwSignal<EditorState>, plan: &Plan, index: usize) ->
         <fieldset>
             <legend>"Alignment"</legend>
             {alignment}
-            {(continues.is_none())
+            {(!adopts)
                 .then(|| view! {
                     {floor_field(editor, index, "Shift along rows", floor.shift.x, "mm", |f, v| {
                         f.shift.x = v;

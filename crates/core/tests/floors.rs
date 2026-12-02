@@ -68,6 +68,7 @@ fn door(floor_side_a: bool, floor_side_b: bool) -> Opening {
         width_mm: 1000.0,
         flip_hinge: false,
         opens_out: false,
+        double: false,
         floor_side_a,
         floor_side_b,
     }

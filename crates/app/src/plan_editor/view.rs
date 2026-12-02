@@ -114,7 +114,7 @@ impl ViewBox {
 
     /// Text height that looks the same at every zoom level.
     pub fn text_size(&self) -> f64 {
-        self.width * 0.016
+        self.width * 0.007
     }
 }
 

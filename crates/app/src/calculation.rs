@@ -12,6 +12,7 @@ pub struct FormValues {
     pub spare_percent: String,
     pub min_piece: String,
     pub min_row_width: String,
+    pub saw_kerf: String,
 }
 
 impl Default for FormValues {
@@ -28,6 +29,7 @@ impl FormValues {
             spare_percent: settings.spare_percent.to_string(),
             min_piece: settings.min_piece_mm.to_string(),
             min_row_width: settings.min_row_width_mm.to_string(),
+            saw_kerf: settings.saw_kerf_mm.to_string(),
         }
     }
 
@@ -43,6 +45,7 @@ impl FormValues {
             spare_percent: number("Spare", &self.spare_percent)?,
             min_piece_mm: number("Minimum end piece", &self.min_piece)?,
             min_row_width_mm: number("Minimum row width", &self.min_row_width)?,
+            saw_kerf_mm: number("Saw cut width", &self.saw_kerf)?,
         })
     }
 }

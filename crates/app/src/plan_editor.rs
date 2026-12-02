@@ -10,13 +10,15 @@
 //! - `properties`: the variables of the selected object.
 
 mod canvas;
+mod floor_marker;
+mod labels;
 mod outliner;
 mod properties;
 mod snap;
 mod state;
 mod view;
 
-use floor_core::OpeningKind;
+use floor_core::{OpeningKind, Settings};
 use leptos::prelude::*;
 
 use crate::calculation::number;
@@ -29,11 +31,17 @@ use state::{Tool, ToolInput};
 pub use view::ViewBox;
 
 #[component]
-pub fn PlanEditor(editor: RwSignal<EditorState>, view_box: RwSignal<ViewBox>) -> impl IntoView {
+pub fn PlanEditor(
+    editor: RwSignal<EditorState>,
+    view_box: RwSignal<ViewBox>,
+    /// The project rules, which decide how existing panels lie.
+    settings: Signal<Settings>,
+) -> impl IntoView {
     let door_width = RwSignal::new(String::from("900"));
     let window_width = RwSignal::new(String::from("1200"));
     let from_corner = RwSignal::new(String::new());
     let thickness = RwSignal::new(String::from("100"));
+    let double_window = RwSignal::new(false);
 
     // The typed settings of the drawing tools, if they are numbers.
     let tool_input = Signal::derive(move || {
@@ -52,6 +60,7 @@ pub fn PlanEditor(editor: RwSignal<EditorState>, view_box: RwSignal<ViewBox>) ->
             opening_width: number("Width", &width).ok()?,
             from_corner,
             thickness: number("Thickness", &thickness.get()).ok()?,
+            double: double_window.get(),
             // The canvas fills this in from the Shift key.
             precise: false,
         })
@@ -104,9 +113,17 @@ pub fn PlanEditor(editor: RwSignal<EditorState>, view_box: RwSignal<ViewBox>) ->
                 {tool_button(Tool::Select, "Select")}
                 {tool_button(Tool::Outline, "Outline")}
                 {tool_button(Tool::Wall, "Inner wall")}
-                {tool_button(Tool::AddPoint, "Add corner")}
                 {tool_button(Tool::Opening(OpeningKind::Door), "Door")}
                 {tool_button(Tool::Opening(OpeningKind::Window), "Window")}
+                <button
+                    type="button"
+                    class="danger"
+                    aria-pressed=move || (editor.with(|e| e.tool) == Tool::Broken).to_string()
+                    title="Click panels of the existing floor to mark them as broken"
+                    on:click=move |_| editor.update(|e| e.set_tool(Tool::Broken))
+                >
+                    "🗑 Broken panels"
+                </button>
                 <span class="gap"></span>
                 <button
                     type="button"
@@ -131,11 +148,11 @@ pub fn PlanEditor(editor: RwSignal<EditorState>, view_box: RwSignal<ViewBox>) ->
                 <Outliner editor />
             </aside>
             <div class="canvas-area">
-                <Canvas editor view_box tool_input />
+                <Canvas editor view_box tool_input settings />
                 <ZoomButtons zoom=Callback::new(zoom) focus=Callback::new(fit) />
             </div>
             <aside class="properties">
-                <Properties editor door_width window_width from_corner thickness />
+                <Properties editor door_width window_width from_corner thickness double_window />
             </aside>
         </div>
     }

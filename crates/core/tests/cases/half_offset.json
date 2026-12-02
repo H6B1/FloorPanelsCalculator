@@ -1,7 +1,7 @@
 {
   "description": "Every second row is shifted by half a panel. Price per square metre.",
   "project": {
-    "version": 3,
+    "version": 4,
     "plan": {
       "outline": [
         {

@@ -1,7 +1,7 @@
 {
   "description": "Offsets from the previous row: joints at 0, 345 and 655 mm.",
   "project": {
-    "version": 3,
+    "version": 4,
     "plan": {
       "outline": [
         {

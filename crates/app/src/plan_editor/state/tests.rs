@@ -82,10 +82,28 @@ fn an_invalid_outline_stays_on_screen_with_a_message() {
 fn there_can_only_be_one_outline() {
     let mut editor = with_outline();
 
+    // The tool is still there, but clicking only adds corners to the outline.
     editor.set_tool(Tool::Outline);
+    assert_eq!(editor.tool, Tool::Outline);
+    click(&mut editor, 2000.0, 0.0);
 
-    assert_eq!(editor.tool, Tool::Select);
-    assert!(editor.message.is_some());
+    assert_eq!(editor.plan.outline().len(), 5);
+    assert!(editor.draft.is_empty());
+}
+
+#[test]
+fn a_double_window_has_two_sashes() {
+    let mut editor = with_outline();
+    editor.set_tool(Tool::Opening(OpeningKind::Window));
+    let input = ToolInput {
+        double: true,
+        ..ToolInput::default()
+    };
+    editor.click(Point::new(2000.0, 0.0), TOLERANCE, false, input);
+
+    let opening = editor.plan.openings()[0];
+    assert!(opening.double);
+    assert_eq!(editor.plan.swings(&opening).len(), 2);
 }
 
 #[test]
@@ -113,13 +131,13 @@ fn clicking_twice_on_one_spot_adds_only_one_corner() {
 #[test]
 fn a_corner_can_be_added_on_a_wall_and_dragged_to_make_an_l_shape() {
     let mut editor = with_outline();
-    editor.set_tool(Tool::AddPoint);
+    editor.set_tool(Tool::Outline);
     click(&mut editor, 4010.0, 1000.0);
 
     assert_eq!(editor.plan.outline().len(), 5);
     assert_eq!(editor.selection, Some(Item::Corner(2)));
 
-    editor.set_tool(Tool::AddPoint);
+    editor.set_tool(Tool::Outline);
     click(&mut editor, 2000.0, 3010.0);
     drag(&mut editor, (4000.0, 1000.0), (2000.0, 1000.0));
 
@@ -130,7 +148,7 @@ fn a_corner_can_be_added_on_a_wall_and_dragged_to_make_an_l_shape() {
 #[test]
 fn clicking_away_from_the_outline_with_the_corner_tool_explains() {
     let mut editor = with_outline();
-    editor.set_tool(Tool::AddPoint);
+    editor.set_tool(Tool::Outline);
     click(&mut editor, 2000.0, 1500.0);
 
     assert_eq!(
@@ -199,6 +217,20 @@ fn an_inner_wall_snaps_onto_the_walls_it_meets() {
     let wall = editor.plan.inner_walls()[0];
     assert_eq!(wall.start, Point::new(2000.0, 0.0));
     assert_eq!(wall.end, Point::new(2000.0, 3000.0));
+}
+
+#[test]
+fn an_inner_wall_from_inside_meets_the_outline_at_a_right_angle() {
+    let mut editor = with_outline();
+    editor.set_tool(Tool::Wall);
+    // Starts in the room and ends near the top wall, but a bit to the side.
+    click(&mut editor, 1230.0, 1500.0);
+    click(&mut editor, 1260.0, 20.0);
+
+    let wall = editor.plan.inner_walls()[0];
+    assert_eq!(wall.start, Point::new(1230.0, 1500.0));
+    // Straight up, not along the slanted line to the mouse.
+    assert_eq!(wall.end, Point::new(1230.0, 0.0));
 }
 
 #[test]
@@ -669,7 +701,7 @@ fn shift_places_a_door_to_the_millimetre() {
 #[test]
 fn shift_places_a_corner_to_the_millimetre() {
     let mut editor = with_outline();
-    editor.set_tool(Tool::AddPoint);
+    editor.set_tool(Tool::Outline);
     let input = ToolInput {
         precise: true,
         ..ToolInput::default()
@@ -742,4 +774,53 @@ fn typed_angles_are_rounded_to_half_a_degree() {
 
     let angle = super::super::snap::angle(editor.draft[0], editor.draft[1]);
     assert!((angle - 33.0).abs() < 0.01);
+}
+
+#[test]
+fn the_broken_tool_needs_an_existing_floor() {
+    let mut editor = with_outline();
+    editor.set_tool(Tool::Broken);
+    assert_eq!(editor.tool, Tool::Select);
+    assert!(editor.message.is_some());
+}
+
+#[test]
+fn an_existing_floor_covers_the_free_regions_and_is_selected() {
+    let mut editor = with_outline();
+    editor.add_existing();
+    assert_eq!(editor.selection, Some(Item::Existing(0)));
+    assert_eq!(editor.plan.existing()[0].regions.len(), 1);
+    // Now the broken tool can be chosen.
+    editor.set_tool(Tool::Broken);
+    assert_eq!(editor.tool, Tool::Broken);
+}
+
+#[test]
+fn clicking_a_panel_marks_it_broken_and_clicking_again_repairs_it() {
+    let mut editor = with_outline();
+    editor.add_existing();
+    let settings = Settings::default();
+
+    editor.mark_broken(Point::new(100.0, 100.0), &settings);
+    assert_eq!(editor.plan.existing()[0].broken.len(), 1);
+    // Another place on the same panel.
+    editor.mark_broken(Point::new(500.0, 150.0), &settings);
+    assert!(editor.plan.existing()[0].broken.is_empty());
+}
+
+#[test]
+fn marking_outside_every_panel_explains() {
+    let mut editor = with_outline();
+    editor.add_existing();
+    editor.mark_broken(Point::new(9000.0, 9000.0), &Settings::default());
+    assert!(editor.message.is_some());
+    assert!(editor.plan.existing()[0].broken.is_empty());
+}
+
+#[test]
+fn deleting_an_existing_floor_removes_it() {
+    let mut editor = with_outline();
+    editor.add_existing();
+    editor.delete_selected();
+    assert!(editor.plan.existing().is_empty());
 }

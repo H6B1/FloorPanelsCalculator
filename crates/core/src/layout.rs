@@ -78,7 +78,7 @@ pub enum Warning {
 }
 
 /// The result of placing panels on one floor.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Layout {
     /// Every panel that has a part on the floor, row by row, left to right.
     pub panels: Vec<PlacedPanel>,

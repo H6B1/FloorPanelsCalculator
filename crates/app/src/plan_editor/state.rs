@@ -4,8 +4,8 @@
 //! draws it. That way every behaviour can be tested with `cargo test`.
 
 use floor_core::{
-    DEFAULT_THICKNESS_MM, Floor, InnerWall, MIN_WALL_MM, Opening, OpeningKind, Plan, PlanError,
-    Point, WallRef, distance_to_segment, regions,
+    DEFAULT_THICKNESS_MM, ExistingFloor, Floor, InnerWall, MIN_WALL_MM, Opening, OpeningKind, Plan,
+    PlanError, Point, Settings, WallRef, distance_to_segment, lay_existing, regions,
 };
 
 use super::snap::{align_shift, directions_of, polar, round_angle, snap, snap_with};
@@ -15,14 +15,15 @@ use super::snap::{align_shift, directions_of, polar, round_angle, snap, snap_wit
 pub enum Tool {
     /// Select objects and drag them.
     Select,
-    /// Draw the outline of the plan.
+    /// Draw the outline of the plan; once it exists, a click on one of its walls
+    /// adds a corner there.
     Outline,
     /// Draw an inner wall.
     Wall,
-    /// Add a corner on a wall of the outline.
-    AddPoint,
     /// Put a door or window into a wall.
     Opening(OpeningKind),
+    /// Mark panels of the existing floor as broken, or whole again.
+    Broken,
 }
 
 /// Something that can be selected, listed in the object list and edited in the
@@ -41,6 +42,8 @@ pub enum Item {
     Region(usize),
     /// A floor: panels laid over some regions.
     Floor(usize),
+    /// A floor that is laid today.
+    Existing(usize),
 }
 
 /// The two ends of an inner wall.
@@ -80,6 +83,8 @@ pub struct ToolInput {
     pub from_corner: Option<f64>,
     /// Thickness of a new inner wall.
     pub thickness: f64,
+    /// A new window has two sashes.
+    pub double: bool,
     /// Precise placement (the Shift key): rounds to a millimetre, not to ten.
     pub precise: bool,
 }
@@ -90,6 +95,7 @@ impl Default for ToolInput {
             opening_width: 900.0,
             from_corner: None,
             thickness: DEFAULT_THICKNESS_MM,
+            double: false,
             precise: false,
         }
     }
@@ -237,6 +243,7 @@ impl EditorState {
             Some(Item::Opening(opening)) => opening < plan.openings().len(),
             Some(Item::Region(region)) => region < regions(plan).len(),
             Some(Item::Floor(floor)) => floor < plan.floors().len(),
+            Some(Item::Existing(floor)) => floor < plan.existing().len(),
         };
         if !exists {
             self.selection = None;
@@ -247,16 +254,14 @@ impl EditorState {
     /// outline.
     pub fn set_tool(&mut self, tool: Tool) {
         self.message = None;
-        if tool == Tool::Outline && !self.plan.outline().is_empty() {
-            self.message = Some(String::from(
-                "There is an outline already. Add or remove corners to change its shape.",
-            ));
+        if matches!(tool, Tool::Wall | Tool::Opening(_)) && self.plan.outline().is_empty() {
+            self.message = Some(PlanError::NoOutline.to_string());
             return;
         }
-        if matches!(tool, Tool::Wall | Tool::AddPoint | Tool::Opening(_))
-            && self.plan.outline().is_empty()
-        {
-            self.message = Some(PlanError::NoOutline.to_string());
+        if tool == Tool::Broken && self.plan.existing().is_empty() {
+            self.message = Some(String::from(
+                "There is no existing floor yet. Add one in the object list first.",
+            ));
             return;
         }
         self.tool = tool;
@@ -275,7 +280,12 @@ impl EditorState {
     /// with [`Self::begin_drag`] instead.
     pub fn click(&mut self, raw: Point, tolerance: f64, free: bool, input: ToolInput) {
         match self.tool {
-            Tool::Select => {}
+            // Marking needs the settings, see `mark_broken`.
+            Tool::Select | Tool::Broken => {}
+            // With an outline, a click on one of its walls adds a corner.
+            Tool::Outline if !self.plan.outline().is_empty() => {
+                self.click_add_point(raw, tolerance, input.precise);
+            }
             Tool::Outline => {
                 let directions = directions_of(&self.draft);
                 let point = snap_with(raw, &self.draft, &[], &directions, tolerance, free);
@@ -286,7 +296,6 @@ impl EditorState {
                 }
             }
             Tool::Wall => self.click_wall(raw, tolerance, free, input),
-            Tool::AddPoint => self.click_add_point(raw, tolerance, input.precise),
             Tool::Opening(kind) => self.place_opening(kind, raw, tolerance, input),
         }
     }
@@ -304,6 +313,12 @@ impl EditorState {
             .min_by(|a, b| a.distance(raw).total_cmp(&b.distance(raw)));
         if let Some(end) = nearest_end {
             return end;
+        }
+        // Near the foot of a right angle onto a wall: the wall ends square to it.
+        if let Some(&last) = self.draft.last()
+            && let Some(foot) = self.right_angle_foot(last, raw, tolerance)
+        {
+            return foot;
         }
         if let Some(hit) = self.plan.nearest_wall(raw, tolerance)
             && let Some(wall) = self.plan.wall(hit.host)
@@ -325,6 +340,29 @@ impl EditorState {
             tolerance,
             false,
         )
+    }
+
+    /// Where a wall from `from` meets a wall of the plan at a right angle, if that
+    /// is within `tolerance` of `raw` (the nearest such place).
+    fn right_angle_foot(&self, from: Point, raw: Point, tolerance: f64) -> Option<Point> {
+        self.plan
+            .walls()
+            .filter_map(|(_, wall)| {
+                let (dx, dy) = (wall.end.x - wall.start.x, wall.end.y - wall.start.y);
+                let length_squared = dx * dx + dy * dy;
+                if length_squared == 0.0 {
+                    return None;
+                }
+                let along =
+                    ((from.x - wall.start.x) * dx + (from.y - wall.start.y) * dy) / length_squared;
+                // The foot must lie on the wall itself.
+                if !(0.0..=1.0).contains(&along) {
+                    return None;
+                }
+                let foot = Point::new(wall.start.x + dx * along, wall.start.y + dy * along).tidy();
+                (foot != from && foot.distance(raw) <= tolerance).then_some(foot)
+            })
+            .min_by(|a, b| a.distance(raw).total_cmp(&b.distance(raw)))
     }
 
     /// What the drawing tools line up with: the corners and wall ends, and the
@@ -451,6 +489,7 @@ impl EditorState {
             width_mm: input.opening_width,
             flip_hinge: false,
             opens_out: false,
+            double: kind == OpeningKind::Window && input.double,
             floor_side_a: false,
             floor_side_b: false,
         })
@@ -727,7 +766,78 @@ impl EditorState {
             Some(Item::Floor(floor)) => {
                 self.edit(|plan| plan.remove_floor(floor));
             }
+            Some(Item::Existing(floor)) => {
+                self.edit(|plan| plan.remove_existing(floor));
+            }
             Some(Item::Region(_)) | None => {}
+        }
+    }
+
+    // ----- existing floors -----
+
+    /// A new existing floor. It starts with the panels and pattern of the last one,
+    /// or of the last planned floor.
+    pub fn new_existing(plan: &Plan) -> ExistingFloor {
+        let mut number = plan.existing().len() + 1;
+        let name = loop {
+            let name = format!("Existing {number}");
+            if plan.existing().iter().all(|floor| floor.name != name) {
+                break name;
+            }
+            number += 1;
+        };
+        let mut floor = ExistingFloor::new(name);
+        if let Some(last) = plan.existing().last() {
+            floor.product = last.product;
+            floor.pattern = last.pattern.clone();
+        } else if let Some(last) = plan.floors().last() {
+            floor.product = last.product;
+            floor.pattern = last.pattern.clone();
+        }
+        floor
+    }
+
+    /// Adds an existing floor over all regions that have none, and selects it.
+    pub fn add_existing(&mut self) {
+        let floor = Self::new_existing(&self.plan);
+        let mut added = None;
+        if self.edit(|plan| {
+            let index = plan.add_existing(floor)?;
+            let free: Vec<usize> = regions(plan)
+                .iter()
+                .enumerate()
+                .filter(|(_, region)| plan.existing_covering(region).is_none())
+                .map(|(number, _)| number)
+                .collect();
+            for region in free {
+                plan.assign_existing_region(region, Some(index))?;
+            }
+            added = Some(index);
+            Ok(())
+        }) {
+            self.selection = added.map(Item::Existing);
+        }
+    }
+
+    /// With the broken-panel tool: a click on an existing panel marks it as broken,
+    /// or as whole again.
+    pub fn mark_broken(&mut self, point: Point, settings: &Settings) {
+        let found = regions(&self.plan);
+        let layouts = match lay_existing(self.plan.existing(), &found, settings) {
+            Ok(layouts) => layouts,
+            Err(error) => {
+                self.message = Some(error.to_string());
+                return;
+            }
+        };
+        let hit = layouts
+            .iter()
+            .find_map(|layout| Some((layout.floor, layout.panel_at(point)?)));
+        match hit {
+            Some((floor, panel)) => {
+                self.edit(|plan| plan.toggle_broken(floor, panel));
+            }
+            None => self.message = Some(String::from("Click on a panel of an existing floor.")),
         }
     }
 

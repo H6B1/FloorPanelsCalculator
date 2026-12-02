@@ -27,6 +27,7 @@ fn door(host: WallRef, offset_mm: f64, width_mm: f64) -> Opening {
         width_mm,
         flip_hinge: false,
         opens_out: false,
+        double: false,
         floor_side_a: false,
         floor_side_b: false,
     }

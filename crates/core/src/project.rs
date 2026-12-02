@@ -12,7 +12,7 @@ use crate::settings::Settings;
 
 /// Version of the file format written by this program. Raise it when the format
 /// changes in a way that older programs cannot read.
-pub const PROJECT_VERSION: u32 = 3;
+pub const PROJECT_VERSION: u32 = 4;
 
 /// A saved project.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

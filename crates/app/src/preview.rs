@@ -1,7 +1,7 @@
 //! A drawing of the calculated floor, made with SVG (vector graphics built into
 //! browsers).
 
-use floor_core::{Estimate, Mirror, OpeningKind, Plan, Point, Swing, WallRef};
+use floor_core::{Estimate, Mirror, OpeningKind, PanelUse, Plan, Point, Swing, WallRef};
 use leptos::prelude::*;
 use leptos::{ev, svg};
 
@@ -117,8 +117,17 @@ pub fn Preview(
                 .layout
                 .panels
                 .iter()
-                .flat_map(|placed| &placed.pieces)
-                .map(|piece| view! { <polygon class="piece" points=point_list(&piece.outline) /> })
+                .zip(&floor.uses)
+                .flat_map(|(placed, used)| placed.pieces.iter().map(move |piece| (piece, *used)))
+                .map(|(piece, used)| {
+                    // Panels that stay and panels that are reused have their own colours.
+                    let class = match used {
+                        PanelUse::Kept => "piece kept",
+                        PanelUse::Reused => "piece reused",
+                        PanelUse::Buy => "piece",
+                    };
+                    view! { <polygon class=class points=point_list(&piece.outline) /> }
+                })
                 .collect_view();
             view! { <g transform=floor_transform(floor.direction_deg, floor.mirror)>{pieces}</g> }
         })
@@ -152,7 +161,7 @@ pub fn Preview(
                 OpeningKind::Door => "door",
                 OpeningKind::Window => "window",
             };
-            let arc = plan.swing(opening).map(|s| swing_path(&s));
+            let arc = swing_paths(&plan, opening);
             let hole = matches!(opening.host, WallRef::Inner(_)).then(|| {
                 let thickness = plan.thickness_of(opening.host);
                 view! {
@@ -202,13 +211,22 @@ pub fn Preview(
 
 /// The SVG transform that takes a layout from the frame of its rows to the plan:
 /// undo the mirror, then turn by the row direction.
-fn floor_transform(direction_deg: f64, mirror: Mirror) -> String {
+pub fn floor_transform(direction_deg: f64, mirror: Mirror) -> String {
     let sign = |flipped: bool| if flipped { -1 } else { 1 };
     format!(
         "rotate({direction_deg}) scale({} {})",
         sign(mirror.x),
         sign(mirror.y)
     )
+}
+
+/// The SVG path of all swings of an opening (two for a double window).
+pub fn swing_paths(plan: &Plan, opening: &floor_core::Opening) -> String {
+    plan.swings(opening)
+        .iter()
+        .map(swing_path)
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// The SVG path of a swing: the open leaf from the hinge, then the quarter

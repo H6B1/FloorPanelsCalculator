@@ -26,6 +26,7 @@ fn project() -> Project {
         width_mm: 900.0,
         flip_hinge: false,
         opens_out: false,
+        double: false,
         floor_side_a: true,
         floor_side_b: false,
     })
@@ -53,7 +54,7 @@ fn project() -> Project {
 fn a_saved_project_loads_unchanged() {
     let saved = project().to_json();
 
-    assert!(saved.contains("\"version\": 3"));
+    assert!(saved.contains("\"version\": 4"));
     assert_eq!(Project::from_json(&saved), Ok(project()));
 }
 
@@ -61,17 +62,17 @@ fn a_saved_project_loads_unchanged() {
 fn other_format_versions_are_named_in_the_error() {
     let newer = project()
         .to_json()
-        .replace("\"version\": 3", "\"version\": 4");
+        .replace("\"version\": 4", "\"version\": 5");
 
     assert_eq!(
         Project::from_json(&newer),
-        Err(ProjectError::UnknownVersion(4))
+        Err(ProjectError::UnknownVersion(5))
     );
 }
 
 #[test]
 fn files_from_older_versions_are_named_as_old() {
-    for version in [1, 2] {
+    for version in [1, 2, 3] {
         assert_eq!(
             Project::from_json(&format!("{{\"version\": {version}}}")),
             Err(ProjectError::UnknownVersion(version))
@@ -81,7 +82,7 @@ fn files_from_older_versions_are_named_as_old() {
 
 #[test]
 fn a_file_that_is_not_a_project_is_refused() {
-    for text in ["", "hello", "{}", "{\"version\": 3}"] {
+    for text in ["", "hello", "{}", "{\"version\": 4}"] {
         assert!(
             matches!(Project::from_json(text), Err(ProjectError::NotAProject(_))),
             "input: {text:?}"
