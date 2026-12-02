@@ -5,8 +5,8 @@
 //! floor of exactly 4000 x 2000 mm, and panels of 1000 x 200 mm.
 
 use floor_core::{
-    Floor, FloorError, Layout, LayoutError, PanelSpec, PatternError, Point, StraightPattern,
-    Warning, lay_straight,
+    Area, AreaError, Layout, LayoutError, PanelSpec, PatternError, Point, StraightPattern, Warning,
+    lay_straight,
 };
 
 fn panel() -> PanelSpec {
@@ -22,7 +22,7 @@ fn rectangle(length: f64, width: f64) -> Vec<Point> {
 }
 
 fn lay_room(corners: &[Point], direction: f64, offsets: &[f64]) -> Layout {
-    let floor = Floor::new(corners, 5.0, direction).unwrap();
+    let floor = Area::new(corners, 5.0, direction).unwrap();
     let pattern = StraightPattern::new(offsets.to_vec()).unwrap();
     lay_straight(&floor, &panel(), &pattern, None).unwrap()
 }
@@ -123,7 +123,7 @@ fn the_last_row_is_narrowed_to_fit() {
 
 #[test]
 fn short_end_pieces_are_reported() {
-    // Floor 4100 mm long: each row ends with a 100 mm piece.
+    // A floor 4100 mm long: each row ends with a 100 mm piece.
     let layout = lay(4110.0, 410.0, &[0.0]);
 
     assert_eq!(
@@ -143,7 +143,7 @@ fn short_end_pieces_are_reported() {
 
 #[test]
 fn a_narrow_row_is_reported_once() {
-    // Floor 430 mm wide: two full rows and one of 30 mm.
+    // A floor 430 mm wide: two full rows and one of 30 mm.
     let layout = lay(4010.0, 440.0, &[0.0]);
 
     assert_eq!(
@@ -157,7 +157,7 @@ fn a_narrow_row_is_reported_once() {
 
 #[test]
 fn absurdly_large_layouts_are_refused() {
-    let floor = Floor::new(&rectangle(1e9, 1e9), 5.0, 0.0).unwrap();
+    let floor = Area::new(&rectangle(1e9, 1e9), 5.0, 0.0).unwrap();
     let pattern = StraightPattern::new(vec![0.0]).unwrap();
 
     assert_eq!(
@@ -170,17 +170,14 @@ fn absurdly_large_layouts_are_refused() {
 fn impossible_floors_and_patterns_are_rejected() {
     let room = rectangle(4000.0, 2000.0);
 
+    assert_eq!(Area::new(&room, -1.0, 0.0), Err(AreaError::InvalidWallGap));
     assert_eq!(
-        Floor::new(&room, -1.0, 0.0),
-        Err(FloorError::InvalidWallGap)
+        Area::new(&room, 5.0, f64::NAN),
+        Err(AreaError::InvalidDirection)
     );
     assert_eq!(
-        Floor::new(&room, 5.0, f64::NAN),
-        Err(FloorError::InvalidDirection)
-    );
-    assert_eq!(
-        Floor::new(&rectangle(10.0, 2000.0), 5.0, 0.0),
-        Err(FloorError::NoSpaceForPanels)
+        Area::new(&rectangle(10.0, 2000.0), 5.0, 0.0),
+        Err(AreaError::NoSpaceForPanels)
     );
     assert_eq!(StraightPattern::new(vec![]), Err(PatternError::NoRows));
     assert_eq!(
@@ -189,7 +186,7 @@ fn impossible_floors_and_patterns_are_rejected() {
     );
 }
 
-/// Floor of 4000 x 3000 mm with a 2000 x 1000 mm notch at the bottom right.
+/// A floor of 4000 x 3000 mm with a 2000 x 1000 mm notch at the bottom right.
 fn l_shape() -> Vec<Point> {
     points(&[
         (0.0, 0.0),
@@ -203,7 +200,7 @@ fn l_shape() -> Vec<Point> {
 
 #[test]
 fn the_wall_gap_follows_every_wall_of_an_irregular_room() {
-    let floor = Floor::new(&l_shape(), 5.0, 0.0).unwrap();
+    let floor = Area::new(&l_shape(), 5.0, 0.0).unwrap();
 
     // 4000 x 3000 minus the 2000 x 1000 notch.
     assert!((floor.area_mm2() - 10_000_000.0).abs() < 1.0);
@@ -240,7 +237,7 @@ fn a_slanted_wall_cuts_panels_at_an_angle() {
         .flat_map(|p| &p.pieces)
         .map(|piece| piece.area_mm2)
         .sum();
-    let floor = Floor::new(&corners, 5.0, 0.0).unwrap();
+    let floor = Area::new(&corners, 5.0, 0.0).unwrap();
     // The pieces cover the floor exactly, with no gaps or overlaps.
     assert!((used - floor.area_mm2()).abs() < 5.0);
     assert!(layout.panels.iter().any(|p| p.is_cut()));

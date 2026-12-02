@@ -65,3 +65,10 @@ fn shift_turns_snapping_off() {
 
     assert_eq!(result, p(3_004.0, 60.0));
 }
+
+#[test]
+fn a_point_just_left_of_zero_snaps_to_zero_not_minus_zero() {
+    let result = snap(p(-3.0, -2.0), &[], &[], 50.0, false);
+
+    assert!(result.x.is_sign_positive() && result.y.is_sign_positive());
+}

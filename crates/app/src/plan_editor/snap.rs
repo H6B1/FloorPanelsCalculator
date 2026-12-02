@@ -31,7 +31,8 @@ pub fn angle(from: Point, to: Point) -> f64 {
 }
 
 fn round_to_grid(value: f64) -> f64 {
-    (value / GRID_MM).round() * GRID_MM
+    // Adding 0.0 turns "-0" into "0".
+    (value / GRID_MM).round() * GRID_MM + 0.0
 }
 
 /// Moves `raw` to a helpful position.

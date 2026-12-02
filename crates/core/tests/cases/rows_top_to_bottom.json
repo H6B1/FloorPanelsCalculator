@@ -1,7 +1,7 @@
 {
   "description": "The same rectangle with rows turned by 90 degrees: 20 rows of 2 panels.",
   "project": {
-    "version": 2,
+    "version": 3,
     "plan": {
       "outline": [
         {
@@ -22,22 +22,43 @@
         }
       ],
       "inner_walls": [],
-      "openings": []
+      "openings": [],
+      "floors": [
+        {
+          "name": "Floor 1",
+          "regions": [
+            {
+              "x": 100,
+              "y": 100
+            }
+          ],
+          "product": {
+            "length_mm": 1000,
+            "width_mm": 200,
+            "panels_per_pack": 8,
+            "price": null
+          },
+          "pattern": {
+            "row_offsets_mm": [
+              0
+            ],
+            "offset_mode": "from_first_row",
+            "row_direction_deg": 90
+          },
+          "alignment": "own",
+          "shift": {
+            "x": 0,
+            "y": 0
+          }
+        }
+      ]
     },
     "settings": {
-      "panel_length_mm": 1000,
-      "panel_width_mm": 200,
-      "panels_per_pack": 8,
       "wall_gap_mm": 5,
-      "row_offsets_mm": [
-        0
-      ],
-      "offset_mode": "from_first_row",
-      "row_direction_deg": 90,
       "spare_percent": 0,
       "min_piece_mm": 300,
       "min_row_width_mm": 50,
-      "price": null
+      "currency": "EUR"
     }
   },
   "expected": {

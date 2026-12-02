@@ -49,12 +49,14 @@ pub fn Outliner(editor: RwSignal<EditorState>) -> impl IntoView {
     let doors_open = RwSignal::new(true);
     let windows_open = RwSignal::new(true);
     let regions_open = RwSignal::new(true);
+    let floors_open = RwSignal::new(true);
     let all = [
         outline_open,
         walls_open,
         doors_open,
         windows_open,
         regions_open,
+        floors_open,
     ];
 
     view! {
@@ -108,13 +110,21 @@ pub fn Outliner(editor: RwSignal<EditorState>) -> impl IntoView {
                     })
                     .collect_view()
             };
+            let found = regions(&plan);
             let doors = openings(OpeningKind::Door, "Door");
             let windows = openings(OpeningKind::Window, "Window");
-            let areas = regions(&plan)
+            let areas = found
                 .iter()
                 .enumerate()
                 .map(|(index, region)| {
-                    let text = format!("Region {} · {:.2} m²", index + 1, region.area_mm2 / 1e6);
+                    let floor = plan
+                        .floor_covering(region)
+                        .map_or(String::from("no floor"), |f| plan.floors()[f].name.clone());
+                    let text = format!(
+                        "Region {} · {:.2} m² · {floor}",
+                        index + 1,
+                        region.area_mm2 / 1e6
+                    );
                     row(editor, Item::Region(index), text, selected)
                 })
                 .collect_view();
@@ -127,7 +137,19 @@ pub fn Outliner(editor: RwSignal<EditorState>) -> impl IntoView {
                 .filter(|o| o.kind == OpeningKind::Door)
                 .count();
             let window_count = plan.openings().len() - door_count;
-            let region_count = regions(&plan).len();
+            let region_count = found.len();
+            let floor_rows = plan
+                .floors()
+                .iter()
+                .enumerate()
+                .map(|(index, floor)| {
+                    let count = floor.regions.len();
+                    let unit = if count == 1 { "region" } else { "regions" };
+                    let text = format!("{} · {count} {unit}", floor.name);
+                    row(editor, Item::Floor(index), text, selected)
+                })
+                .collect_view();
+            let floor_count = plan.floors().len();
 
             // A group's rows are only there while it is open.
             let group = |open: RwSignal<bool>, rows: AnyView| {
@@ -157,6 +179,17 @@ pub fn Outliner(editor: RwSignal<EditorState>) -> impl IntoView {
                 {group(windows_open, windows.into_any())}
                 {group_title(regions_open, "Regions", region_count)}
                 {group(regions_open, areas.into_any())}
+                {group_title(floors_open, "Floors", floor_count)}
+                {group(
+                    floors_open,
+                    view! {
+                        {floor_rows}
+                        <button type="button" on:click=move |_| editor.update(EditorState::add_floor)>
+                            "Add floor"
+                        </button>
+                    }
+                        .into_any(),
+                )}
             }
                 .into_any()
         }}

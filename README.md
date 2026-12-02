@@ -2,20 +2,23 @@
 
 Work out how many click panels a floor needs.
 
-**Status:** milestone R1 of the surface redesign (see [docs/surfaces.md](docs/surfaces.md)).
+**Status:** milestone R2 of the surface redesign (see [docs/surfaces.md](docs/surfaces.md)).
 
 1. **Floor plan:** an outline whose corners can be added and removed, inner walls with
-   thickness, doors and windows. Objects are listed on the left and their variables are
-   edited on the right.
-2. **Panels and price:** every region enclosed by walls gets panels, with offcuts, packs
-   and price.
+   thickness, doors and windows, and **floors**. Objects are listed on the left and their
+   variables are edited on the right.
+2. **Panels and price:** the rules (wall gap, spare, currency) and the results: packs and
+   price per product, panels per floor, and the laid floor, which can be moved and zoomed.
+
+A floor covers one or more regions (areas enclosed by walls) with one product in one
+pattern. A door can let the floor continue through it, and a floor can continue the
+pattern of another so rows and joints line up.
 
 The project is saved in the browser automatically and can be saved to and opened from
 a file.
 
-Not yet: floors as objects, existing floors and broken panels, reusing panels (the pack
-count is therefore on the high side), panels running through doors, custom,
-herringbone and chevron patterns.
+Not yet: existing floors and broken panels, reusing panels (the pack count is
+therefore on the high side), custom, herringbone and chevron patterns.
 
 The full description and the plan are in [IDEA.md](IDEA.md).
 
@@ -78,7 +81,8 @@ Start with the tests, which show how each part behaves.
 |------|------|-------|
 | 1. Panel product | `crates/core/src/panel.rs` | `crates/core/tests/panel_spec.rs` |
 | 2. Floor plan rules | `plan.rs`, `geometry.rs`, `regions.rs` | `tests/plan.rs`, `tests/regions.rs` |
-| 3. Floor, pattern, placing panels | `floor.rs`, `pattern.rs`, `layout.rs` | `tests/straight_layout.rs` |
+| 2b. Floors and doorways | `floors.rs`, `doorways.rs` | `tests/floors.rs` |
+| 3. Area, pattern, placing panels | `area.rs`, `pattern.rs`, `layout.rs` | `tests/straight_layout.rs` |
 | 4. Packs and the whole calculation | `summary.rs`, `estimate.rs`, `settings.rs` | `tests/summary.rs`, `tests/cases.rs` |
 | 5. Project files | `project.rs` | `tests/project.rs` |
 | 6. What the editor does | `crates/app/src/plan_editor/state.rs`, `snap.rs`, `view.rs` | `tests.rs` in the folder named after each |

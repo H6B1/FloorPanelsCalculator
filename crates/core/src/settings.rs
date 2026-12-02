@@ -1,4 +1,4 @@
-//! Everything the user chooses besides the floor plan.
+//! What the user chooses for the whole project, and what a floor is made of.
 
 use serde::{Deserialize, Serialize};
 
@@ -22,59 +22,85 @@ pub enum PriceUnit {
     SquareMetre,
 }
 
-/// The price of the product.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// The price of a product. The currency is chosen for the whole project; amounts
+/// are never converted.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Price {
     /// Amount of money.
     pub amount: f64,
     /// What the amount buys.
     pub per: PriceUnit,
-    /// Currency code, such as `EUR`. Amounts are never converted.
-    pub currency: String,
 }
 
-/// Product, pattern and calculation rules. Lengths are in millimetres.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Settings {
+/// A panel product, as printed on its pack. Lengths are in millimetres.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Product {
     /// Panel length.
-    pub panel_length_mm: f64,
+    pub length_mm: f64,
     /// Panel width.
-    pub panel_width_mm: f64,
+    pub width_mm: f64,
     /// Panels in one pack.
     pub panels_per_pack: u32,
-    /// Free space along every wall.
-    pub wall_gap_mm: f64,
+    /// Price, if known.
+    pub price: Option<Price>,
+}
+
+impl Default for Product {
+    /// Starting values. The panel size is only an example.
+    fn default() -> Self {
+        Self {
+            length_mm: 1285.0,
+            width_mm: 192.0,
+            panels_per_pack: 8,
+            price: None,
+        }
+    }
+}
+
+/// How the panels of a floor are arranged.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PatternSpec {
     /// Row offsets, read according to `offset_mode`.
     pub row_offsets_mm: Vec<f64>,
     /// How the row offsets are measured.
     pub offset_mode: OffsetMode,
     /// Direction of the rows: 0 is left to right, 90 top to bottom.
     pub row_direction_deg: f64,
+}
+
+impl Default for PatternSpec {
+    fn default() -> Self {
+        Self {
+            row_offsets_mm: vec![0.0, 345.0, 310.0],
+            offset_mode: OffsetMode::FromPreviousRow,
+            row_direction_deg: 0.0,
+        }
+    }
+}
+
+/// Rules and choices for the whole project.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Settings {
+    /// Free space along every wall.
+    pub wall_gap_mm: f64,
     /// Extra panels to buy, in percent.
     pub spare_percent: f64,
     /// Shorter end pieces are reported.
     pub min_piece_mm: f64,
     /// Narrower rows are reported.
     pub min_row_width_mm: f64,
-    /// Price, if known.
-    pub price: Option<Price>,
+    /// Currency code, such as `EUR`, for all prices.
+    pub currency: String,
 }
 
 impl Default for Settings {
-    /// Starting values. The panel size is only an example.
     fn default() -> Self {
         Self {
-            panel_length_mm: 1285.0,
-            panel_width_mm: 192.0,
-            panels_per_pack: 8,
             wall_gap_mm: 5.0,
-            row_offsets_mm: vec![0.0, 345.0, 310.0],
-            offset_mode: OffsetMode::FromPreviousRow,
-            row_direction_deg: 0.0,
             spare_percent: 5.0,
             min_piece_mm: 300.0,
             min_row_width_mm: 50.0,
-            price: None,
+            currency: String::from("EUR"),
         }
     }
 }

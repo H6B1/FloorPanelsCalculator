@@ -4,8 +4,8 @@
 //! draws it. That way every behaviour can be tested with `cargo test`.
 
 use floor_core::{
-    DEFAULT_THICKNESS_MM, InnerWall, MIN_WALL_MM, Opening, OpeningKind, Plan, PlanError, Point,
-    WallRef, distance_to_segment, regions,
+    DEFAULT_THICKNESS_MM, Floor, InnerWall, MIN_WALL_MM, Opening, OpeningKind, Plan, PlanError,
+    Point, WallRef, distance_to_segment, regions,
 };
 
 use super::snap::{polar, snap};
@@ -39,6 +39,8 @@ pub enum Item {
     Opening(usize),
     /// A region enclosed by walls.
     Region(usize),
+    /// A floor: panels laid over some regions.
+    Floor(usize),
 }
 
 /// The two ends of an inner wall.
@@ -230,6 +232,7 @@ impl EditorState {
             Some(Item::Wall(wall)) => plan.wall(wall).is_some(),
             Some(Item::Opening(opening)) => opening < plan.openings().len(),
             Some(Item::Region(region)) => region < regions(plan).len(),
+            Some(Item::Floor(floor)) => floor < plan.floors().len(),
         };
         if !exists {
             self.selection = None;
@@ -434,7 +437,9 @@ impl EditorState {
             added = Some(plan.add_opening(opening)?);
             Ok(())
         }) {
+            // A door or window is placed once; its properties show right away.
             self.selection = added.map(Item::Opening);
+            self.tool = Tool::Select;
         }
     }
 
@@ -669,7 +674,57 @@ impl EditorState {
                     "An outside wall cannot be deleted. Remove one of its corners instead.",
                 ));
             }
+            Some(Item::Floor(floor)) => {
+                self.edit(|plan| plan.remove_floor(floor));
+            }
             Some(Item::Region(_)) | None => {}
+        }
+    }
+
+    // ----- floors -----
+
+    /// A new floor. It starts with the panels and pattern of the last floor, since
+    /// most plans use one product, and with the starting ones otherwise.
+    pub fn new_floor(plan: &Plan) -> Floor {
+        let mut floor = Floor::new(Self::free_floor_name(plan));
+        if let Some(last) = plan.floors().last() {
+            floor.product = last.product;
+            floor.pattern = last.pattern.clone();
+        }
+        floor
+    }
+
+    /// The first name "Floor N" that no floor has yet.
+    pub fn free_floor_name(plan: &Plan) -> String {
+        let mut number = plan.floors().len() + 1;
+        loop {
+            let name = format!("Floor {number}");
+            if plan.floors().iter().all(|floor| floor.name != name) {
+                return name;
+            }
+            number += 1;
+        }
+    }
+
+    /// Adds a floor over all regions that have no floor, and selects it.
+    pub fn add_floor(&mut self) {
+        let floor = Self::new_floor(&self.plan);
+        let mut added = None;
+        if self.edit(|plan| {
+            let index = plan.add_floor(floor)?;
+            let free: Vec<usize> = regions(plan)
+                .iter()
+                .enumerate()
+                .filter(|(_, region)| plan.floor_covering(region).is_none())
+                .map(|(number, _)| number)
+                .collect();
+            for region in free {
+                plan.assign_region(region, Some(index))?;
+            }
+            added = Some(index);
+            Ok(())
+        }) {
+            self.selection = added.map(Item::Floor);
         }
     }
 

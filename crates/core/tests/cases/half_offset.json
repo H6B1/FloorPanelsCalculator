@@ -1,7 +1,7 @@
 {
   "description": "Every second row is shifted by half a panel. Price per square metre.",
   "project": {
-    "version": 2,
+    "version": 3,
     "plan": {
       "outline": [
         {
@@ -22,27 +22,47 @@
         }
       ],
       "inner_walls": [],
-      "openings": []
+      "openings": [],
+      "floors": [
+        {
+          "name": "Floor 1",
+          "regions": [
+            {
+              "x": 100,
+              "y": 100
+            }
+          ],
+          "product": {
+            "length_mm": 1000,
+            "width_mm": 200,
+            "panels_per_pack": 8,
+            "price": {
+              "amount": 50,
+              "per": "square_metre"
+            }
+          },
+          "pattern": {
+            "row_offsets_mm": [
+              0,
+              500
+            ],
+            "offset_mode": "from_first_row",
+            "row_direction_deg": 0
+          },
+          "alignment": "own",
+          "shift": {
+            "x": 0,
+            "y": 0
+          }
+        }
+      ]
     },
     "settings": {
-      "panel_length_mm": 1000,
-      "panel_width_mm": 200,
-      "panels_per_pack": 8,
       "wall_gap_mm": 5,
-      "row_offsets_mm": [
-        0,
-        500
-      ],
-      "offset_mode": "from_first_row",
-      "row_direction_deg": 0,
       "spare_percent": 5,
       "min_piece_mm": 300,
       "min_row_width_mm": 50,
-      "price": {
-        "amount": 50,
-        "per": "square_metre",
-        "currency": "PLN"
-      }
+      "currency": "EUR"
     }
   },
   "expected": {

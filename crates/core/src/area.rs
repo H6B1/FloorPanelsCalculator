@@ -2,8 +2,9 @@
 
 use std::fmt;
 
+use geo::Area as _;
 use geo::algorithm::buffer::{BufferStyle, LineJoin};
-use geo::{Area, Buffer, Coord, LineString, MapCoords, MultiPolygon, Polygon};
+use geo::{Buffer, Coord, LineString, MapCoords, MultiPolygon, Polygon};
 
 use crate::geometry::{Point, Rect, rotate};
 
@@ -13,15 +14,15 @@ use crate::geometry::{Point, Rect, rotate};
 /// from left to right. To get there the room is turned by minus the row
 /// direction. Turning a point back by the row direction returns it to the plan.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Floor {
+pub struct Area {
     area: MultiPolygon<f64>,
     bounds: Rect,
     direction_deg: f64,
 }
 
-/// Why a [`Floor`] could not be created.
+/// Why an [`Area`] could not be created.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FloorError {
+pub enum AreaError {
     /// The gap is negative or not a number.
     InvalidWallGap,
     /// The row direction is not a number.
@@ -30,7 +31,7 @@ pub enum FloorError {
     NoSpaceForPanels,
 }
 
-impl fmt::Display for FloorError {
+impl fmt::Display for AreaError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let message = match self {
             Self::InvalidWallGap => "Wall gap cannot be negative.",
@@ -41,16 +42,12 @@ impl fmt::Display for FloorError {
     }
 }
 
-impl Floor {
+impl Area {
     /// Creates the floor inside a polygon given by its corners.
     ///
     /// `direction_deg` is the direction of the rows on the plan: 0 is left to
     /// right, 90 is top to bottom.
-    pub fn new(
-        corners: &[Point],
-        wall_gap_mm: f64,
-        direction_deg: f64,
-    ) -> Result<Self, FloorError> {
+    pub fn new(corners: &[Point], wall_gap_mm: f64, direction_deg: f64) -> Result<Self, AreaError> {
         let ring: Vec<(f64, f64)> = corners.iter().map(|c| (c.x, c.y)).collect();
         Self::from_polygon(
             &Polygon::new(LineString::from(ring), Vec::new()),
@@ -59,20 +56,34 @@ impl Floor {
         )
     }
 
-    /// Creates the floor inside any polygon, for example a region of the plan.
+    /// Creates the area inside any polygon, for example a region of the plan.
     pub fn from_polygon(
         polygon: &Polygon<f64>,
         wall_gap_mm: f64,
         direction_deg: f64,
-    ) -> Result<Self, FloorError> {
+    ) -> Result<Self, AreaError> {
+        Self::from_shape(
+            &MultiPolygon::new(vec![polygon.clone()]),
+            wall_gap_mm,
+            direction_deg,
+        )
+    }
+
+    /// Creates the area inside a shape that can have several parts, for example
+    /// several regions joined by doorways.
+    pub fn from_shape(
+        shape: &MultiPolygon<f64>,
+        wall_gap_mm: f64,
+        direction_deg: f64,
+    ) -> Result<Self, AreaError> {
         if !wall_gap_mm.is_finite() || wall_gap_mm < 0.0 {
-            return Err(FloorError::InvalidWallGap);
+            return Err(AreaError::InvalidWallGap);
         }
         if !direction_deg.is_finite() {
-            return Err(FloorError::InvalidDirection);
+            return Err(AreaError::InvalidDirection);
         }
         // Turn the room so that the rows run left to right.
-        let room = polygon.map_coords(|c| {
+        let room = shape.map_coords(|c| {
             let turned = rotate(Point::new(c.x, c.y), -direction_deg);
             Coord {
                 x: turned.x,
@@ -85,10 +96,10 @@ impl Floor {
             let style = BufferStyle::new(-wall_gap_mm).line_join(LineJoin::Miter(0.1));
             room.buffer_with_style(style)
         } else {
-            MultiPolygon::new(vec![room])
+            room
         };
         if area.unsigned_area() < 1.0 {
-            return Err(FloorError::NoSpaceForPanels);
+            return Err(AreaError::NoSpaceForPanels);
         }
         let bounds = bounds_of(
             area.0
@@ -96,7 +107,7 @@ impl Floor {
                 .flat_map(|polygon| polygon.exterior().points())
                 .map(|p| Point::new(p.x(), p.y()).tidy()),
         )
-        .ok_or(FloorError::NoSpaceForPanels)?;
+        .ok_or(AreaError::NoSpaceForPanels)?;
 
         Ok(Self {
             area,

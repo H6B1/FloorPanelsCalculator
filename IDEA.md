@@ -1,6 +1,6 @@
 # Floor Panels Calculator: specification
 
-Status: **draft v0.5** (milestone R1)
+Status: **draft v0.5** (milestone R2)
 
 Proposals from v0.3 were accepted on 2026-11-30. Open points are in section 16.
 

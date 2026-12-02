@@ -2,9 +2,10 @@
 
 use std::fmt;
 
-use geo::{Area, BooleanOps, LineString, Polygon};
+use geo::Area as _;
+use geo::{BooleanOps, LineString, Polygon};
 
-use crate::floor::{Floor, bounds_of};
+use crate::area::{Area, bounds_of};
 use crate::geometry::{EPSILON_MM, Point, Rect};
 use crate::panel::PanelSpec;
 use crate::pattern::StraightPattern;
@@ -106,10 +107,10 @@ impl fmt::Display for LayoutError {
 /// Places panels in rows on a grid.
 ///
 /// `origin` is the corner of the first panel of the first row (in pattern
-/// coordinates, see [`Floor`]). Rooms laid with the same origin line up with
+/// coordinates, see [`Area`]). Rooms laid with the same origin line up with
 /// each other. Without an origin, the grid starts at the top left of the floor.
 pub fn lay_straight(
-    floor: &Floor,
+    floor: &Area,
     spec: &PanelSpec,
     pattern: &StraightPattern,
     origin: Option<Point>,
@@ -177,13 +178,13 @@ pub fn lay_straight(
 }
 
 /// The corner where a pattern starts when it is not told otherwise.
-pub fn natural_origin(floor: &Floor) -> Point {
+pub fn natural_origin(floor: &Area) -> Point {
     let bounds = floor.bounds();
     Point::new(bounds.x, bounds.y)
 }
 
 /// The parts of a panel that lie on the floor.
-fn cut_to_floor(panel: Rect, floor: &Floor) -> Vec<Piece> {
+fn cut_to_floor(panel: Rect, floor: &Area) -> Vec<Piece> {
     // Quick check first: far from the floor means no work to do.
     if panel.intersection(&floor.bounds()).is_none() {
         return Vec::new();

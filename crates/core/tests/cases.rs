@@ -27,17 +27,16 @@ fn every_case_gives_the_expected_result() {
         let expected = &case["expected"];
 
         let count = |key: &str| expected[key].as_u64().unwrap() as usize;
-        let summary = result.summary;
-        assert_eq!(summary.panels, count("panels"), "{name}: panels");
-        assert_eq!(summary.cut_panels, count("cut_panels"), "{name}: cut");
-        assert_eq!(summary.spare_panels, count("spare_panels"), "{name}: spare");
-        assert_eq!(summary.packs, count("packs"), "{name}: packs");
+        assert_eq!(result.panels, count("panels"), "{name}: panels");
+        assert_eq!(result.cut_panels, count("cut_panels"), "{name}: cut");
+        assert_eq!(result.spare_panels, count("spare_panels"), "{name}: spare");
+        assert_eq!(result.packs, count("packs"), "{name}: packs");
 
         let area = expected["floor_area_m2"].as_f64().unwrap();
         assert!(
-            (summary.floor_area_m2 - area).abs() < 1e-4,
+            (result.floor_area_m2 - area).abs() < 1e-4,
             "{name}: area {}",
-            summary.floor_area_m2
+            result.floor_area_m2
         );
         match (result.cost, expected["cost"].as_f64()) {
             (Some(cost), Some(wanted)) => {
@@ -47,5 +46,5 @@ fn every_case_gives_the_expected_result() {
         }
         checked += 1;
     }
-    assert!(checked >= 6, "only {checked} case files were found");
+    assert!(checked >= 9, "only {checked} case files were found");
 }

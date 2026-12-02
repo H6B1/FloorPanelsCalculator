@@ -211,10 +211,15 @@ fn draw_plan(editor: &EditorState, view: ViewBox) -> impl IntoView + use<> {
         .enumerate()
         .map(|(index, region)| {
             let d: String = region.rings().iter().map(|ring| ring_path(ring)).collect();
-            let class = if editor.selection == Some(Item::Region(index)) {
-                "region selected"
+            let floor = plan.floor_covering(region);
+            let selected = editor.selection == Some(Item::Region(index))
+                || (floor.is_some() && editor.selection == floor.map(Item::Floor));
+            // Each floor has its own tint.
+            let tint = floor.map_or(String::from("no-floor"), |f| format!("floor-{}", f % 6));
+            let class = if selected {
+                format!("region {tint} selected")
             } else {
-                "region"
+                format!("region {tint}")
             };
             view! { <path class=class d=d fill-rule="evenodd" /> }
         })
@@ -223,7 +228,14 @@ fn draw_plan(editor: &EditorState, view: ViewBox) -> impl IntoView + use<> {
         .iter()
         .enumerate()
         .map(|(index, region)| {
-            let text = format!("Region {} · {:.2} m²", index + 1, region.area_mm2 / 1e6);
+            let floor = plan
+                .floor_covering(region)
+                .map_or(String::from("no floor"), |f| plan.floors()[f].name.clone());
+            let text = format!(
+                "Region {} · {:.2} m² · {floor}",
+                index + 1,
+                region.area_mm2 / 1e6
+            );
             label(region.label_point, size, text)
         })
         .collect_view();

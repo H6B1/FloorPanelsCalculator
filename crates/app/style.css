@@ -391,12 +391,20 @@ button.link {
 }
 
 .canvas .region {
-  fill: rgb(217 185 140 / 30%);
+  fill: rgb(128 128 128 / 15%);
   stroke: none;
 }
 
+/* Every floor has its own tint, so it is clear which regions belong together. */
+.canvas .region.floor-0 { fill: rgb(217 185 140 / 40%); }
+.canvas .region.floor-1 { fill: rgb(120 180 200 / 35%); }
+.canvas .region.floor-2 { fill: rgb(150 200 130 / 40%); }
+.canvas .region.floor-3 { fill: rgb(220 150 170 / 35%); }
+.canvas .region.floor-4 { fill: rgb(190 170 220 / 40%); }
+.canvas .region.floor-5 { fill: rgb(230 205 110 / 40%); }
+
 .canvas .region.selected {
-  fill: rgb(43 95 158 / 25%);
+  fill: rgb(43 95 158 / 35%);
 }
 
 .canvas .outline,
@@ -696,4 +704,14 @@ td {
 .warnings:hover .popup,
 .warnings.open .popup {
   display: block;
+}
+
+.notes {
+  margin: 0.25rem 0;
+  padding-left: 1.25rem;
+  font-size: 0.85rem;
+}
+
+.card table {
+  margin-bottom: 0.5rem;
 }

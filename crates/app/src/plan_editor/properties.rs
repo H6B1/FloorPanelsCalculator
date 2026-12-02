@@ -1,19 +1,16 @@
 //! The properties panel: the variables of the selected object, or the settings
 //! of the active tool. Changes apply when a field is left or Enter is pressed.
 
-use floor_core::{InnerWall, Opening, OpeningKind, Plan, PlanError, Point, WallRef, regions};
+use floor_core::{
+    Alignment, Floor, InnerWall, OffsetMode, Opening, OpeningKind, Plan, PlanError, Point, Price,
+    PriceUnit, WallRef, regions,
+};
 use leptos::prelude::*;
 
 use super::snap::polar;
 use super::state::{EditorState, Item, Tool};
-use crate::calculation::number;
+use crate::calculation::{number, number_list, trimmed, whole_number};
 use crate::field::Field;
-
-/// A number without a pointless ".00".
-fn trimmed(value: f64) -> String {
-    let text = format!("{value:.2}");
-    text.trim_end_matches('0').trim_end_matches('.').to_string()
-}
 
 /// Changes the plan; a refused change shows its reason.
 fn edit(editor: RwSignal<EditorState>, change: impl FnOnce(&mut Plan) -> Result<(), PlanError>) {
@@ -151,7 +148,8 @@ pub fn Properties(
                 Some(Item::Opening(opening)) => {
                     opening_properties(editor, &plan, opening).into_any()
                 }
-                Some(Item::Region(region)) => region_properties(&plan, region).into_any(),
+                Some(Item::Region(region)) => region_properties(editor, &plan, region).into_any(),
+                Some(Item::Floor(floor)) => floor_properties(editor, &plan, floor).into_any(),
             }
         }}
     }
@@ -596,17 +594,410 @@ fn opening_properties(editor: RwSignal<EditorState>, plan: &Plan, index: usize) 
     .into_any()
 }
 
-/// A region enclosed by walls.
-fn region_properties(plan: &Plan, index: usize) -> impl IntoView {
-    let area = regions(plan).get(index).map(|r| r.area_mm2 / 1e6);
+/// A region enclosed by walls, with the floor that covers it.
+fn region_properties(editor: RwSignal<EditorState>, plan: &Plan, index: usize) -> impl IntoView {
+    let found = regions(plan);
+    let Some(region) = found.get(index) else {
+        return ().into_any();
+    };
+    let chosen = plan.floor_covering(region);
+    let options = plan
+        .floors()
+        .iter()
+        .enumerate()
+        .map(|(number, floor)| {
+            view! {
+                <option value=number.to_string() prop:selected=chosen == Some(number)>
+                    {floor.name.clone()}
+                </option>
+            }
+        })
+        .collect_view();
+
+    let choose = move |event: leptos::ev::Event| {
+        let value = event_target_value(&event);
+        editor.update(|e| {
+            if value == "new" {
+                // A new floor and the region under it count as one step.
+                let new = EditorState::new_floor(&e.plan);
+                let mut added = None;
+                if e.edit(|plan| {
+                    let floor = plan.add_floor(new)?;
+                    plan.assign_region(index, Some(floor))?;
+                    added = Some(floor);
+                    Ok(())
+                }) {
+                    e.selection = added.map(Item::Floor);
+                }
+            } else {
+                let floor = value.parse::<usize>().ok();
+                e.edit(|plan| plan.assign_region(index, floor));
+            }
+        });
+    };
+
     view! {
         <fieldset>
             <legend>{format!("Region {}", index + 1)}</legend>
-            <p>{area.map(|a| format!("Area {a:.2} m²."))}</p>
+            <p>{format!("Area {:.2} m².", region.area_mm2 / 1e6)}</p>
+            <label>
+                <span>"Floor"</span>
+                <select on:change=choose>
+                    <option value="" prop:selected=chosen.is_none()>"No floor"</option>
+                    {options}
+                    <option value="new">"New floor…"</option>
+                </select>
+            </label>
             <small>
-                "A region is an area closed in by walls. Its panels are laid on the "
-                "second tab. Floors that cover several regions come next."
+                "A region is an area closed in by walls. A floor can cover several regions; "
+                "tick the floor sides of a door to let it continue through the door."
             </small>
         </fieldset>
+    }
+    .into_any()
+}
+
+/// Changes one floor in the plan.
+fn change_floor(
+    plan: &mut Plan,
+    index: usize,
+    change: impl FnOnce(&mut Floor),
+) -> Result<(), PlanError> {
+    let mut floor = plan
+        .floors()
+        .get(index)
+        .cloned()
+        .ok_or(PlanError::NotFound)?;
+    change(&mut floor);
+    plan.set_floor(index, floor)
+}
+
+/// A number field of a floor.
+fn floor_field(
+    editor: RwSignal<EditorState>,
+    index: usize,
+    title: &'static str,
+    value: f64,
+    unit: &'static str,
+    change: fn(&mut Floor, f64),
+) -> impl IntoView {
+    value_input(
+        editor,
+        String::from(title),
+        value,
+        unit,
+        move |plan, typed| change_floor(plan, index, |floor| change(floor, typed)),
+    )
+}
+
+/// A radio button that sets one choice of a floor.
+fn floor_choice(
+    editor: RwSignal<EditorState>,
+    index: usize,
+    group: String,
+    text: &'static str,
+    selected: bool,
+    change: fn(&mut Floor),
+) -> impl IntoView {
+    view! {
+        <label class="choice">
+            <input
+                type="radio"
+                name=group
+                prop:checked=selected
+                on:change=move |_| edit(editor, |plan| change_floor(plan, index, change))
+            />
+            <span>{text}</span>
+        </label>
+    }
+}
+
+/// A floor: its regions, panels, pattern, price and alignment.
+fn floor_properties(editor: RwSignal<EditorState>, plan: &Plan, index: usize) -> impl IntoView {
+    let Some(floor) = plan.floors().get(index).cloned() else {
+        return ().into_any();
+    };
+
+    let covered = regions(plan)
+        .iter()
+        .enumerate()
+        .filter(|(_, region)| plan.floor_covering(region) == Some(index))
+        .map(|(number, _)| {
+            view! {
+                <button
+                    type="button"
+                    class="link"
+                    on:click=move |_| editor.update(|e| e.select(Some(Item::Region(number))))
+                >
+                    {format!("Region {}", number + 1)}
+                </button>
+            }
+        })
+        .collect_view();
+
+    let name_input = view! {
+        <label>
+            <span>"Name"</span>
+            <input
+                type="text"
+                class="name"
+                prop:value=floor.name.clone()
+                on:change=move |event| {
+                    let name = event_target_value(&event);
+                    edit(editor, |plan| change_floor(plan, index, |f| f.name = name));
+                }
+            />
+        </label>
+    };
+
+    // The price: an amount (empty for none) and what it is for.
+    let price = floor.product.price;
+    let amount = price.map_or_else(String::new, |p| trimmed(p.amount));
+    let per = price.map_or(PriceUnit::Pack, |p| p.per);
+    let price_input = view! {
+        <label>
+            <span>"Price"</span>
+            <input
+                type="text"
+                inputmode="decimal"
+                aria-label="Price"
+                prop:value=amount
+                on:change=move |event| {
+                    let text = event_target_value(&event);
+                    editor
+                        .update(|e| {
+                            if text.trim().is_empty() {
+                                e.edit(|plan| {
+                                    change_floor(plan, index, |f| f.product.price = None)
+                                });
+                            } else {
+                                match number("Price", &text) {
+                                    Ok(typed) => {
+                                        e.edit(|plan| {
+                                            change_floor(
+                                                plan,
+                                                index,
+                                                |f| {
+                                                    f.product.price = Some(Price {
+                                                        amount: typed,
+                                                        per,
+                                                    });
+                                                },
+                                            )
+                                        });
+                                    }
+                                    Err(message) => e.message = Some(message),
+                                }
+                            }
+                        });
+                }
+            />
+            <span class="unit"></span>
+        </label>
+    };
+
+    let offsets = floor
+        .pattern
+        .row_offsets_mm
+        .iter()
+        .map(|value| trimmed(*value))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let offsets_input = view! {
+        <label>
+            <span>"Row offsets"</span>
+            <input
+                type="text"
+                aria-label="Row offsets"
+                prop:value=offsets
+                on:change=move |event| {
+                    let text = event_target_value(&event);
+                    editor
+                        .update(|e| match number_list("Row offsets", &text) {
+                            Ok(list) => {
+                                e.edit(|plan| {
+                                    change_floor(plan, index, |f| f.pattern.row_offsets_mm = list)
+                                });
+                            }
+                            Err(message) => e.message = Some(message),
+                        });
+                }
+            />
+            <span class="unit">"mm"</span>
+        </label>
+    };
+    let joints = floor_core::StraightPattern::from_steps(&floor.pattern.row_offsets_mm)
+        .ok()
+        .filter(|_| floor.pattern.offset_mode == OffsetMode::FromPreviousRow)
+        .or_else(|| floor_core::StraightPattern::new(floor.pattern.row_offsets_mm.clone()).ok())
+        .map(|pattern| {
+            let list: Vec<String> = pattern.positions_mm().iter().map(|p| trimmed(*p)).collect();
+            format!("Joints by row: {} mm.", list.join(", "))
+        });
+
+    // Which floor the pattern continues.
+    let continues = match floor.alignment {
+        Alignment::Own => None,
+        Alignment::Continue(other) => Some(other),
+    };
+    let others = plan
+        .floors()
+        .iter()
+        .enumerate()
+        .filter(|&(number, _)| number != index)
+        .map(|(number, other)| {
+            view! {
+                <option value=number.to_string() prop:selected=continues == Some(number)>
+                    {other.name.clone()}
+                </option>
+            }
+        })
+        .collect_view();
+    let alignment = view! {
+        <label>
+            <span>"Pattern starts"</span>
+            <select on:change=move |event| {
+                let alignment = event_target_value(&event)
+                    .parse::<usize>()
+                    .map_or(Alignment::Own, Alignment::Continue);
+                edit(editor, |plan| change_floor(plan, index, |f| f.alignment = alignment));
+            }>
+                <option value="own" prop:selected=continues.is_none()>"In its own corner"</option>
+                {others}
+            </select>
+        </label>
+    };
+
+    let group = |name: &str| format!("{name}-{index}");
+    view! {
+        <fieldset>
+            <legend>{format!("Floor {}", index + 1)}</legend>
+            {name_input}
+            <p class="subtitle">"Regions"</p>
+            <div>
+                {if floor.regions.is_empty() {
+                    view! {
+                        <small>
+                            "No region yet. Select a region and choose this floor in its properties."
+                        </small>
+                    }
+                        .into_any()
+                } else {
+                    covered.into_any()
+                }}
+            </div>
+        </fieldset>
+        <fieldset>
+            <legend>"Panels"</legend>
+            {floor_field(editor, index, "Length", floor.product.length_mm, "mm", |f, v| {
+                f.product.length_mm = v;
+            })}
+            {floor_field(editor, index, "Width", floor.product.width_mm, "mm", |f, v| {
+                f.product.width_mm = v;
+            })}
+            {value_input_whole(editor, index, floor.product.panels_per_pack)}
+            {price_input}
+            {floor_choice(
+                editor,
+                index,
+                group("price"),
+                "Price per pack",
+                per == PriceUnit::Pack,
+                |f| {
+                    if let Some(price) = &mut f.product.price {
+                        price.per = PriceUnit::Pack;
+                    }
+                },
+            )}
+            {floor_choice(
+                editor,
+                index,
+                group("price"),
+                "Price per m²",
+                per == PriceUnit::SquareMetre,
+                |f| {
+                    if let Some(price) = &mut f.product.price {
+                        price.per = PriceUnit::SquareMetre;
+                    }
+                },
+            )}
+        </fieldset>
+        <fieldset>
+            <legend>"Pattern"</legend>
+            {floor_choice(
+                editor,
+                index,
+                group("mode"),
+                "Offsets from the previous row",
+                floor.pattern.offset_mode == OffsetMode::FromPreviousRow,
+                |f| f.pattern.offset_mode = OffsetMode::FromPreviousRow,
+            )}
+            {floor_choice(
+                editor,
+                index,
+                group("mode"),
+                "Offsets from the first row",
+                floor.pattern.offset_mode == OffsetMode::FromFirstRow,
+                |f| f.pattern.offset_mode = OffsetMode::FromFirstRow,
+            )}
+            {offsets_input}
+            <small>
+                "One number per row, separated by spaces. After the last row the list repeats."
+            </small>
+            <p>{joints}</p>
+            {floor_field(
+                editor,
+                index,
+                "Row direction",
+                floor.pattern.row_direction_deg,
+                "°",
+                |f, v| f.pattern.row_direction_deg = v,
+            )}
+            <small>"0 is left to right, 90 top to bottom."</small>
+        </fieldset>
+        <fieldset>
+            <legend>"Alignment"</legend>
+            {alignment}
+            {floor_field(editor, index, "Shift along rows", floor.shift.x, "mm", |f, v| {
+                f.shift.x = v;
+            })}
+            {floor_field(editor, index, "Shift across rows", floor.shift.y, "mm", |f, v| {
+                f.shift.y = v;
+            })}
+            <small>
+                "A floor that continues another one lines up with its rows and joints; it "
+                "needs the same panel size and pattern, and ignores its own shift."
+            </small>
+            <div class="buttons">{action(editor, "Delete floor", EditorState::delete_selected)}</div>
+        </fieldset>
+    }
+    .into_any()
+}
+
+/// The number of panels in a pack: a whole number.
+fn value_input_whole(editor: RwSignal<EditorState>, index: usize, value: u32) -> impl IntoView {
+    view! {
+        <label>
+            <span>"Panels per pack"</span>
+            <input
+                type="text"
+                inputmode="numeric"
+                aria-label="Panels per pack"
+                prop:value=value.to_string()
+                on:change=move |event| {
+                    let text = event_target_value(&event);
+                    editor
+                        .update(|e| match whole_number("Panels per pack", &text) {
+                            Ok(typed) => {
+                                e.edit(|plan| {
+                                    change_floor(plan, index, |f| f.product.panels_per_pack = typed)
+                                });
+                            }
+                            Err(message) => e.message = Some(message),
+                        });
+                }
+            />
+            <span class="unit"></span>
+        </label>
     }
 }

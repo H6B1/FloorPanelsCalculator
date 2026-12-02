@@ -261,6 +261,8 @@ fn a_door_is_centred_where_the_wall_is_clicked() {
     let door = editor.plan.openings()[0];
     assert_eq!((door.host, door.offset_mm), (WallRef::Outline(0), 1550.0));
     assert_eq!(editor.selection, Some(Item::Opening(0)));
+    // The tool is used up, so the door's properties are shown.
+    assert_eq!(editor.tool, Tool::Select);
 }
 
 #[test]
@@ -548,4 +550,92 @@ fn replacing_the_plan_can_be_undone() {
 
     editor.undo();
     assert_eq!(editor.plan, with_wall().plan);
+}
+
+// ----- floors -----
+
+#[test]
+fn a_new_floor_covers_the_regions_that_have_none() {
+    let mut editor = with_wall();
+
+    editor.add_floor();
+
+    assert_eq!(editor.plan.floors().len(), 1);
+    assert_eq!(editor.plan.floors()[0].name, "Floor 1");
+    assert_eq!(editor.plan.floors()[0].regions.len(), 2);
+    assert_eq!(editor.selection, Some(Item::Floor(0)));
+}
+
+#[test]
+fn a_second_floor_only_gets_what_is_left() {
+    let mut editor = with_wall();
+    editor.add_floor();
+    editor
+        .plan
+        .assign_region(1, None)
+        .expect("the second region exists");
+
+    editor.add_floor();
+
+    assert_eq!(editor.plan.floors()[0].regions.len(), 1);
+    assert_eq!(editor.plan.floors()[1].regions.len(), 1);
+    assert_eq!(editor.plan.floors()[1].name, "Floor 2");
+}
+
+#[test]
+fn adding_a_floor_can_be_undone_in_one_step() {
+    let mut editor = with_wall();
+
+    editor.add_floor();
+    editor.undo();
+
+    assert!(editor.plan.floors().is_empty());
+    assert_eq!(editor.selection, None);
+}
+
+#[test]
+fn a_selected_floor_can_be_deleted() {
+    let mut editor = with_wall();
+    editor.add_floor();
+
+    editor.delete_selected();
+
+    assert!(editor.plan.floors().is_empty());
+    assert_eq!(editor.selection, None);
+}
+
+#[test]
+fn floor_names_are_not_repeated_after_deleting() {
+    let mut editor = with_wall();
+    editor.add_floor(); // Floor 1
+    editor.add_floor(); // Floor 2
+    editor.select(Some(Item::Floor(0)));
+    editor.delete_selected();
+
+    editor.add_floor();
+
+    let names: Vec<&str> = editor
+        .plan
+        .floors()
+        .iter()
+        .map(|f| f.name.as_str())
+        .collect();
+    assert_eq!(names, ["Floor 2", "Floor 3"]);
+}
+
+#[test]
+fn a_new_floor_copies_the_panels_and_pattern_of_the_last_one() {
+    let mut editor = with_wall();
+    editor.add_floor();
+    let mut first = editor.plan.floors()[0].clone();
+    first.product.length_mm = 1200.0;
+    first.pattern.row_offsets_mm = vec![0.0, 400.0];
+    editor.plan.set_floor(0, first).unwrap();
+    editor.plan.assign_region(1, None).unwrap();
+
+    editor.add_floor();
+
+    let second = &editor.plan.floors()[1];
+    assert_eq!(second.product.length_mm, 1200.0);
+    assert_eq!(second.pattern.row_offsets_mm, [0.0, 400.0]);
 }

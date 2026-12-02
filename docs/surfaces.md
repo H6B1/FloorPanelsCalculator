@@ -1,6 +1,6 @@
 # Redesign: from rooms to surfaces
 
-Status: **v0.8**. Part R1 is built; the rest is still a proposal. It answers the bug list of 2 December 2026.
+Status: **v0.9**. R1 and R2 are built; R3 and R4 are still proposals. It answers the bug list of 2 December 2026.
 The current code (milestones 0 to 5) is room oriented; this document describes what
 replaces it.
 
@@ -139,7 +139,9 @@ Agreed on 2 December 2026:
 - Pillars and free-standing walls come later.
 - The user interface comes first: R1, then check it, then the rest.
 
-## 11. Status of R1 (built)
+## 11. Status (built)
+
+### R1
 
 - Blender-like layout with object list, drawing and properties; the page does not grow.
 - One outline; corners can be added and removed (rectangle to L-shape or triangle).
@@ -148,3 +150,21 @@ Agreed on 2 December 2026:
   (stored and shown, not yet used in the calculation).
 - Right click or Escape cancels; Delete removes the selection.
 - For now every region is laid with the one product and pattern of the second tab.
+
+### R2: floors
+
+- A **floor** is an object with a name, the regions it covers, a panel product (size,
+  panels per pack, price), a pattern (row offsets, direction) and an alignment.
+- A region belongs to at most one floor. Regions get their floor in their properties
+  ("New floor…" creates one that copies the last floor's panels and pattern), or all
+  free regions at once with "Add floor".
+- **Floor under a door:** a door in an inner wall has a strip as wide as the door and as
+  deep as the wall. It is added to the floor on a side whose box is ticked. If both
+  sides are ticked and are the same floor, panels run through the door. If they are
+  different floors, the strip goes to side A and a note says so.
+- **Alignment:** a floor starts in its own corner (moved by a shift), or continues the
+  grid of another floor so rows and joints line up. Both need the same panel size and
+  pattern.
+- Floors with the same product share packs; products with different prices or sizes are
+  counted separately. The currency is one setting for the whole project.
+- Project file version 3.

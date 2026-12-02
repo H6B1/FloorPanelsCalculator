@@ -11,7 +11,7 @@ use crate::plan_editor::ViewBox;
 /// numbers that float over the picture.
 pub const FIT_SPACE: f64 = 1.45;
 
-/// Draws the panels of every region, with walls, doors and windows. Offcuts are
+/// Draws the panels of every floor, with walls, doors and windows. Offcuts are
 /// faint red. It fills its parent. Dragging moves the picture and the wheel
 /// zooms, as on the floor plan.
 ///
@@ -94,10 +94,10 @@ pub fn Preview(
     // Layers, from the bottom: whole panels in red, then the used pieces on top
     // so that only offcuts stay red, then the walls.
     let whole_panels = estimate
-        .regions
+        .floors
         .iter()
-        .map(|region| {
-            let panels = region
+        .map(|floor| {
+            let panels = floor
                 .layout
                 .panels
                 .iter()
@@ -106,21 +106,21 @@ pub fn Preview(
                     view! { <rect class="offcut" x=r.x y=r.y width=r.length height=r.width /> }
                 })
                 .collect_view();
-            view! { <g transform=format!("rotate({})", region.direction_deg)>{panels}</g> }
+            view! { <g transform=format!("rotate({})", floor.direction_deg)>{panels}</g> }
         })
         .collect_view();
     let pieces = estimate
-        .regions
+        .floors
         .iter()
-        .map(|region| {
-            let pieces = region
+        .map(|floor| {
+            let pieces = floor
                 .layout
                 .panels
                 .iter()
                 .flat_map(|placed| &placed.pieces)
                 .map(|piece| view! { <polygon class="piece" points=point_list(&piece.outline) /> })
                 .collect_view();
-            view! { <g transform=format!("rotate({})", region.direction_deg)>{pieces}</g> }
+            view! { <g transform=format!("rotate({})", floor.direction_deg)>{pieces}</g> }
         })
         .collect_view();
     let outline_shape = (!plan.outline().is_empty())

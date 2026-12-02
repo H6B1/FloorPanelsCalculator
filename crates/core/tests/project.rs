@@ -1,10 +1,12 @@
 //! Saving and loading projects, and errors of the whole calculation.
 
 use floor_core::{
-    EstimateError, InnerWall, Opening, OpeningKind, Plan, Point, Price, PriceUnit, Project,
-    ProjectError, Settings, WallRef, estimate,
+    EstimateError, Floor, InnerWall, Opening, OpeningKind, Plan, Point, Price, PriceUnit, Product,
+    Project, ProjectError, Settings, WallRef, estimate,
 };
 
+/// A 4 x 3 m outline with a wall down the middle, a door in the top wall, and one
+/// floor over the left region.
 fn project() -> Project {
     let corners = [(0.0, 0.0), (4000.0, 0.0), (4000.0, 3000.0), (0.0, 3000.0)]
         .map(|(x, y)| Point::new(x, y))
@@ -28,22 +30,30 @@ fn project() -> Project {
         floor_side_b: false,
     })
     .unwrap();
-    let settings = Settings {
+    let mut floor = Floor::new("Floor 1");
+    floor.product = Product {
         price: Some(Price {
             amount: 89.9,
             per: PriceUnit::Pack,
-            currency: String::from("PLN"),
         }),
-        ..Settings::default()
+        ..Product::default()
     };
-    Project { plan, settings }
+    plan.add_floor(floor).unwrap();
+    plan.assign_region(0, Some(0)).unwrap();
+    Project {
+        plan,
+        settings: Settings {
+            currency: String::from("PLN"),
+            ..Settings::default()
+        },
+    }
 }
 
 #[test]
 fn a_saved_project_loads_unchanged() {
     let saved = project().to_json();
 
-    assert!(saved.contains("\"version\": 2"));
+    assert!(saved.contains("\"version\": 3"));
     assert_eq!(Project::from_json(&saved), Ok(project()));
 }
 
@@ -51,25 +61,27 @@ fn a_saved_project_loads_unchanged() {
 fn other_format_versions_are_named_in_the_error() {
     let newer = project()
         .to_json()
-        .replace("\"version\": 2", "\"version\": 3");
+        .replace("\"version\": 3", "\"version\": 4");
 
     assert_eq!(
         Project::from_json(&newer),
-        Err(ProjectError::UnknownVersion(3))
+        Err(ProjectError::UnknownVersion(4))
     );
 }
 
 #[test]
-fn files_from_the_room_based_versions_are_named_as_old() {
-    assert_eq!(
-        Project::from_json("{\"version\": 1, \"plan\": {\"rooms\": []}}"),
-        Err(ProjectError::UnknownVersion(1))
-    );
+fn files_from_older_versions_are_named_as_old() {
+    for version in [1, 2] {
+        assert_eq!(
+            Project::from_json(&format!("{{\"version\": {version}}}")),
+            Err(ProjectError::UnknownVersion(version))
+        );
+    }
 }
 
 #[test]
 fn a_file_that_is_not_a_project_is_refused() {
-    for text in ["", "hello", "{}", "{\"version\": 2}"] {
+    for text in ["", "hello", "{}", "{\"version\": 3}"] {
         assert!(
             matches!(Project::from_json(text), Err(ProjectError::NotAProject(_))),
             "input: {text:?}"
@@ -98,7 +110,7 @@ fn an_empty_plan_has_no_estimate() {
 }
 
 #[test]
-fn a_region_too_small_for_the_gap_is_named() {
+fn a_floor_in_a_region_too_small_for_the_gap_is_named() {
     let settings = Settings {
         wall_gap_mm: 2000.0,
         ..Settings::default()
@@ -106,17 +118,25 @@ fn a_region_too_small_for_the_gap_is_named() {
 
     let error = estimate(&project().plan, &settings).unwrap_err();
 
-    assert!(error.to_string().starts_with("Region 1:"), "{error}");
+    assert!(error.to_string().starts_with("Floor 1:"), "{error}");
 }
 
 #[test]
 fn a_negative_price_is_rejected() {
-    let mut settings = project().settings;
-    settings.price.as_mut().unwrap().amount = -1.0;
+    let project = project();
+    let mut floor = project.plan.floors()[0].clone();
+    floor.product.price.as_mut().unwrap().amount = -1.0;
+    let mut plan = project.plan.clone();
+    plan.set_floor(0, floor).unwrap();
+
+    let error = estimate(&plan, &project.settings).unwrap_err();
 
     assert_eq!(
-        estimate(&project().plan, &settings),
-        Err(EstimateError::InvalidPrice)
+        error,
+        EstimateError::Floor {
+            name: String::from("Floor 1"),
+            reason: String::from("The price must be zero or more.")
+        }
     );
 }
 

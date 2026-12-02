@@ -1,0 +1,101 @@
+{
+  "description": "The same, with a 1000 mm door whose floor continues on both sides. The strip joins the regions, so in the 4 rows that lie inside the doorway two panels run through uncut.",
+  "project": {
+    "version": 3,
+    "plan": {
+      "outline": [
+        {
+          "x": 0,
+          "y": 0
+        },
+        {
+          "x": 6010,
+          "y": 0
+        },
+        {
+          "x": 6010,
+          "y": 2010
+        },
+        {
+          "x": 0,
+          "y": 2010
+        }
+      ],
+      "inner_walls": [
+        {
+          "start": {
+            "x": 4010,
+            "y": 0
+          },
+          "end": {
+            "x": 4010,
+            "y": 2010
+          },
+          "thickness_mm": 100
+        }
+      ],
+      "openings": [
+        {
+          "kind": "door",
+          "host": {
+            "inner": 0
+          },
+          "offset_mm": 500,
+          "width_mm": 1000,
+          "flip_hinge": false,
+          "opens_out": false,
+          "floor_side_a": true,
+          "floor_side_b": true
+        }
+      ],
+      "floors": [
+        {
+          "name": "Floor 1",
+          "regions": [
+            {
+              "x": 100,
+              "y": 100
+            },
+            {
+              "x": 5000,
+              "y": 100
+            }
+          ],
+          "product": {
+            "length_mm": 1000,
+            "width_mm": 200,
+            "panels_per_pack": 8,
+            "price": null
+          },
+          "pattern": {
+            "row_offsets_mm": [
+              0
+            ],
+            "offset_mode": "from_first_row",
+            "row_direction_deg": 0
+          },
+          "alignment": "own",
+          "shift": {
+            "x": 0,
+            "y": 0
+          }
+        }
+      ]
+    },
+    "settings": {
+      "wall_gap_mm": 5,
+      "spare_percent": 0,
+      "min_piece_mm": 300,
+      "min_row_width_mm": 50,
+      "currency": "EUR"
+    }
+  },
+  "expected": {
+    "panels": 60,
+    "cut_panels": 12,
+    "spare_panels": 0,
+    "packs": 8,
+    "floor_area_m2": 11.8889,
+    "cost": null
+  }
+}

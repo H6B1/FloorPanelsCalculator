@@ -14,7 +14,9 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use crate::floors::{Alignment, Floor};
 use crate::geometry::{EPSILON_MM, Point, distance_to_segment, segments_touch};
+use crate::regions::{Region, regions};
 
 /// Walls shorter than this are refused; they are almost certainly a slip.
 pub const MIN_WALL_MM: f64 = 10.0;
@@ -177,6 +179,9 @@ pub enum PlanError {
     PointInsideOpening,
     /// Doors and windows next to the corner have to be removed first.
     CornerHasOpenings,
+    /// A floor cannot continue itself, or take part in a loop of floors that
+    /// continue each other.
+    BadAlignment,
 }
 
 impl fmt::Display for PlanError {
@@ -195,6 +200,7 @@ impl fmt::Display for PlanError {
             Self::OutsideWall => "It does not fit on the wall.",
             Self::OpeningsOverlap => "Doors and windows cannot overlap.",
             Self::PointInsideOpening => "A corner cannot be placed on a door or window.",
+            Self::BadAlignment => "A floor cannot continue itself or form a loop with others.",
             Self::CornerHasOpenings => {
                 "Remove the doors and windows on the walls next to this corner first."
             }
@@ -221,6 +227,8 @@ struct PlanData {
     inner_walls: Vec<InnerWall>,
     #[serde(default)]
     openings: Vec<Opening>,
+    #[serde(default)]
+    floors: Vec<Floor>,
 }
 
 impl TryFrom<PlanData> for Plan {
@@ -231,6 +239,7 @@ impl TryFrom<PlanData> for Plan {
             outline: data.outline,
             inner_walls: data.inner_walls,
             openings: data.openings,
+            floors: data.floors,
         };
         plan.validate()?;
         Ok(plan)
@@ -245,10 +254,23 @@ pub struct Plan {
     outline: Vec<Point>,
     inner_walls: Vec<InnerWall>,
     openings: Vec<Opening>,
+    floors: Vec<Floor>,
 }
 
 impl Plan {
     // ----- reading -----
+
+    /// The floors.
+    pub fn floors(&self) -> &[Floor] {
+        &self.floors
+    }
+
+    /// The floor that covers a region, if any.
+    pub fn floor_covering(&self, region: &Region) -> Option<usize> {
+        self.floors
+            .iter()
+            .position(|floor| floor.regions.iter().any(|&seed| region.contains(seed)))
+    }
 
     /// The corners of the outline in order. Empty if there is no outline yet.
     pub fn outline(&self) -> &[Point] {
@@ -379,9 +401,17 @@ impl Plan {
         self.change(|plan| plan.outline = corners)
     }
 
-    /// Removes the outline and with it all inner walls, doors and windows.
+    /// Removes the outline and with it all inner walls, doors and windows. Floors
+    /// stay, but cover nothing until a new outline is drawn.
     pub fn remove_outline(&mut self) {
-        *self = Plan::default();
+        let mut floors = std::mem::take(&mut self.floors);
+        for floor in &mut floors {
+            floor.regions.clear();
+        }
+        *self = Plan {
+            floors,
+            ..Plan::default()
+        };
     }
 
     /// Puts a new corner on a wall of the outline, `along_mm` from its start.
@@ -570,6 +600,57 @@ impl Plan {
         })
     }
 
+    // ----- changing: floors -----
+
+    /// Adds a floor. Returns its number.
+    pub fn add_floor(&mut self, floor: Floor) -> Result<usize, PlanError> {
+        self.change(|plan| plan.floors.push(floor))?;
+        Ok(self.floors.len() - 1)
+    }
+
+    /// Replaces a floor, for example to change its product or pattern.
+    pub fn set_floor(&mut self, index: usize, floor: Floor) -> Result<(), PlanError> {
+        if index >= self.floors.len() {
+            return Err(PlanError::NotFound);
+        }
+        self.change(|plan| plan.floors[index] = floor)
+    }
+
+    /// Removes a floor. Floors that continued it start in their own corner.
+    pub fn remove_floor(&mut self, index: usize) -> Result<(), PlanError> {
+        if index >= self.floors.len() {
+            return Err(PlanError::NotFound);
+        }
+        self.change(|plan| {
+            plan.floors.remove(index);
+            for floor in &mut plan.floors {
+                floor.alignment = match floor.alignment {
+                    Alignment::Continue(other) if other == index => Alignment::Own,
+                    Alignment::Continue(other) if other > index => Alignment::Continue(other - 1),
+                    same => same,
+                };
+            }
+        })
+    }
+
+    /// Puts a region under a floor, or under no floor with `None`. A region has
+    /// at most one floor, so it is taken away from the one that had it.
+    pub fn assign_region(&mut self, region: usize, floor: Option<usize>) -> Result<(), PlanError> {
+        let found = regions(self);
+        let region = found.get(region).ok_or(PlanError::NotFound)?;
+        if floor.is_some_and(|index| index >= self.floors.len()) {
+            return Err(PlanError::NotFound);
+        }
+        self.change(|plan| {
+            for other in &mut plan.floors {
+                other.regions.retain(|&seed| !region.contains(seed));
+            }
+            if let Some(index) = floor {
+                plan.floors[index].regions.push(region.label_point);
+            }
+        })
+    }
+
     // ----- checking -----
 
     /// Tries a change on a copy. The plan only changes if the result is valid.
@@ -610,6 +691,7 @@ impl Plan {
 
     /// Checks the whole plan.
     fn validate(&self) -> Result<(), PlanError> {
+        self.validate_floors()?;
         if self.outline.is_empty() {
             // Nothing else can exist without an outline.
             return if self.inner_walls.is_empty() && self.openings.is_empty() {
@@ -657,6 +739,38 @@ impl Plan {
             });
             if overlaps {
                 return Err(PlanError::OpeningsOverlap);
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Plan {
+    /// Checks what can be checked about floors: numbers, and who continues whom.
+    /// Whether a product makes sense is checked when it is calculated.
+    fn validate_floors(&self) -> Result<(), PlanError> {
+        for (index, floor) in self.floors.iter().enumerate() {
+            let points = floor.regions.iter().chain(std::iter::once(&floor.shift));
+            if points
+                .into_iter()
+                .any(|p| !p.x.is_finite() || !p.y.is_finite())
+            {
+                return Err(PlanError::InvalidNumber);
+            }
+            // Follow the chain of "continues"; it has to end at a floor that does
+            // not continue another, within as many steps as there are floors.
+            let mut current = index;
+            for _ in 0..=self.floors.len() {
+                match self.floors[current].alignment {
+                    Alignment::Own => break,
+                    Alignment::Continue(other) if other < self.floors.len() && other != current => {
+                        current = other;
+                    }
+                    Alignment::Continue(_) => return Err(PlanError::BadAlignment),
+                }
+            }
+            if self.floors[current].alignment != Alignment::Own {
+                return Err(PlanError::BadAlignment);
             }
         }
         Ok(())

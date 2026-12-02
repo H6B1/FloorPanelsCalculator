@@ -1,13 +1,6 @@
-//! How the text typed into the form is understood.
+//! How the text typed into forms is understood.
 
 use super::*;
-
-/// The starting form with one change applied.
-fn form(change: impl FnOnce(&mut FormValues)) -> FormValues {
-    let mut values = FormValues::default();
-    change(&mut values);
-    values
-}
 
 #[test]
 fn the_starting_form_holds_the_default_settings() {
@@ -18,13 +11,7 @@ fn the_starting_form_holds_the_default_settings() {
 fn loaded_settings_come_back_unchanged_from_the_form() {
     let settings = Settings {
         wall_gap_mm: 7.5,
-        offset_mode: OffsetMode::FromFirstRow,
-        row_offsets_mm: vec![0.0, 310.0, 655.0],
-        price: Some(Price {
-            amount: 89.99,
-            per: PriceUnit::SquareMetre,
-            currency: String::from("PLN"),
-        }),
+        currency: String::from("PLN"),
         ..Settings::default()
     };
 
@@ -32,13 +19,6 @@ fn loaded_settings_come_back_unchanged_from_the_form() {
         FormValues::from_settings(&settings).to_settings(),
         Ok(settings)
     );
-}
-
-#[test]
-fn an_empty_price_means_no_price() {
-    let values = form(|f| f.price = String::from("  "));
-
-    assert_eq!(values.to_settings().unwrap().price, None);
 }
 
 #[test]
@@ -54,6 +34,13 @@ fn infinity_is_not_accepted() {
 }
 
 #[test]
+fn whole_numbers_must_be_whole() {
+    assert_eq!(whole_number("Panels per pack", " 8 "), Ok(8));
+    assert!(whole_number("Panels per pack", "8.5").is_err());
+    assert!(whole_number("Panels per pack", "-1").is_err());
+}
+
+#[test]
 fn row_offsets_can_be_separated_in_several_ways() {
     for text in ["0 345 655", "0, 345, 655", "0;345;655", "  0   345 655 "] {
         assert_eq!(
@@ -66,10 +53,21 @@ fn row_offsets_can_be_separated_in_several_ways() {
 
 #[test]
 fn the_message_names_the_wrong_field() {
-    let values = form(|f| f.panel_width = String::from("abc"));
+    let values = FormValues {
+        spare_percent: String::from("abc"),
+        ..FormValues::default()
+    };
 
     assert_eq!(
         values.to_settings(),
-        Err(String::from("Panel width: enter a number."))
+        Err(String::from("Spare: enter a number."))
     );
+}
+
+#[test]
+fn numbers_are_shown_without_a_pointless_decimal_part() {
+    assert_eq!(trimmed(900.0), "900");
+    assert_eq!(trimmed(34.5), "34.5");
+    assert_eq!(trimmed(0.0), "0");
+    assert_eq!(trimmed(1234.567), "1234.57");
 }
