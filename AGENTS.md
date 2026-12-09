@@ -165,9 +165,11 @@ picked up or deleted (`geometry_editable`).
   "plan": { "outline": [{"x":0,"y":0}], "inner_walls": [], "openings": [],
             "floors": [], "existing": [] },
   "settings": { "wall_gap_mm": 5, "spare_percent": 5, "min_piece_mm": 300,
-                "min_row_width_mm": 50, "saw_kerf_mm": 2 },
-  "background": null }
+                "min_row_width_mm": 50, "saw_kerf_mm": 2 } }
 ```
+
+`background` (the picture: data URL, position, width, opacity, visibility) is left out
+when there is none.
 
 Optional fields use `#[serde(default)]` (the picture's `visible` and `base_width_mm`
 too), so adding one does not change the version. Unknown fields are ignored. Versions 1
