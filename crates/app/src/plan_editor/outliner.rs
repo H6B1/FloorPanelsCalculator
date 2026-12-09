@@ -46,7 +46,12 @@ fn group_title(open: RwSignal<bool>, title: &'static str, count: usize) -> impl 
 }
 
 #[component]
-pub fn Outliner(editor: RwSignal<EditorState>, mode: EditorMode) -> impl IntoView {
+pub fn Outliner(
+    editor: RwSignal<EditorState>,
+    mode: EditorMode,
+    /// Whether the old panels are outlined on the plan of the new floor.
+    show_existing: RwSignal<bool>,
+) -> impl IntoView {
     // Rebuilt when the plan or the selection changes.
     let shown =
         Memo::new(move |_| editor.with(|e| (e.plan.clone(), e.selection, e.background.is_some())));
@@ -59,6 +64,7 @@ pub fn Outliner(editor: RwSignal<EditorState>, mode: EditorMode) -> impl IntoVie
     let floors_open = RwSignal::new(true);
     let existing_open = RwSignal::new(true);
     let picture_open = RwSignal::new(true);
+    let overview_open = RwSignal::new(true);
 
     view! {
         <h2>"Objects"</h2>
@@ -173,6 +179,23 @@ pub fn Outliner(editor: RwSignal<EditorState>, mode: EditorMode) -> impl IntoVie
                 })
                 .collect_view();
             let existing_count = plan.existing().len();
+            // A summary of each existing floor that cannot be clicked or changed.
+            let overview = plan
+                .existing()
+                .iter()
+                .map(|floor| {
+                    let product = floor.product;
+                    let text = format!(
+                        "{} · {} × {} mm · {} region(s) · {} broken",
+                        floor.name,
+                        product.length_mm,
+                        product.width_mm,
+                        floor.regions.len(),
+                        floor.broken.len(),
+                    );
+                    view! { <p class="readonly-row">{text}</p> }
+                })
+                .collect_view();
 
             // A group's rows are only there while it is open.
             let group = |open: RwSignal<bool>, rows: AnyView| {
@@ -226,6 +249,23 @@ pub fn Outliner(editor: RwSignal<EditorState>, mode: EditorMode) -> impl IntoVie
                                 }
                                     .into_any(),
                             )}
+                            {(existing_count > 0)
+                                .then(|| {
+                                    view! {
+                                        {group_title(overview_open, "Existing floors (read only)", existing_count)}
+                                        <div class="group" hidden=move || !overview_open.get()>
+                                            {overview}
+                                            <label class="choice">
+                                                <input
+                                                    type="checkbox"
+                                                    prop:checked=move || show_existing.get()
+                                                    on:change=move |event| show_existing.set(event_target_checked(&event))
+                                                />
+                                                <span>"Outline them on the plan"</span>
+                                            </label>
+                                        </div>
+                                    }
+                                })}
                             {(existing_count == 0)
                                 .then(|| view! {
                                     <p class="hint">

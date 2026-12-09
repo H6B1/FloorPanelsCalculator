@@ -59,6 +59,7 @@ pub fn PlanEditor(
     /// The rules form, shown on the tab of the new floor.
     form: Form,
 ) -> impl IntoView {
+    let show_existing = RwSignal::new(true);
     let door_width = RwSignal::new(String::from("900"));
     let window_width = RwSignal::new(String::from("1200"));
     let from_corner = RwSignal::new(String::new());
@@ -188,11 +189,11 @@ pub fn PlanEditor(
                 </span>
             </div>
             <aside class="outliner">
-                <Outliner editor mode />
+                <Outliner editor mode show_existing />
                 {(mode == EditorMode::New).then(|| view! { <RulesForm form /> })}
             </aside>
             <div class="canvas-area">
-                <Canvas editor view_box tool_input settings mode visible />
+                <Canvas editor view_box tool_input settings mode show_existing visible />
                 <ZoomButtons zoom=Callback::new(zoom) focus=Callback::new(fit) />
             </div>
             <aside class="properties">

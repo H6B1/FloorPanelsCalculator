@@ -10,6 +10,9 @@ other end instead.
 - i am considering replacing edit background from grid to dots
 - Add custom names to regions
 
+# UI/UX STEP (collect here, fix together):
+- the selected floor in the lists/plan is orange on gray: the contrast is bad (found 9 Dec 2026)
+
 # TODO:
 - cuts list is very long maybe it should be presented differently
 - implemnt nice UI

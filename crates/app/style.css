@@ -1199,3 +1199,22 @@ td {
   background: ButtonFace;
   cursor: pointer;
 }
+
+/* Existing floor seen from the new floor tab: only an outline, never edited here. */
+.canvas .old-panel.ghost {
+  fill: none;
+  stroke: #5a4a2a;
+  stroke-width: 1.5;
+  stroke-dasharray: 8 5;
+}
+
+.canvas .old-panel.broken.ghost {
+  fill: rgb(211 58 44 / 25%);
+  stroke: #b02a1d;
+}
+
+.readonly-row {
+  margin: 0.125rem 0 0.25rem 0.5rem;
+  font-size: 0.85rem;
+  opacity: 0.85;
+}

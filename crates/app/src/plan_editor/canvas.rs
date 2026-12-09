@@ -31,6 +31,8 @@ pub fn Canvas(
     settings: Signal<Settings>,
     /// What the tab is for: it decides what is drawn on the plan.
     mode: EditorMode,
+    /// On the new floor tab: draw the old panels as an outline over the new ones.
+    show_existing: RwSignal<bool>,
     /// Whether the tab is on screen. Hidden drawings cannot be measured.
     visible: Signal<bool>,
 ) -> impl IntoView {
@@ -236,11 +238,17 @@ pub fn Canvas(
             }}
             {move || {
                 let rules = settings.get();
-                editor.with(|e| draw_existing(e, &rules, mode))
+                (mode != EditorMode::New).then(|| editor.with(|e| draw_existing(e, &rules, mode)))
             }}
             {move || {
                 let rules = settings.get();
                 (mode == EditorMode::New).then(|| editor.with(|e| draw_planned(e, &rules)))
+            }}
+            // Read only: what is laid today, outlined over the new panels.
+            {move || {
+                let rules = settings.get();
+                (mode == EditorMode::New && show_existing.get())
+                    .then(|| editor.with(|e| draw_existing(e, &rules, mode)))
             }}
             {move || {
                 let view = view_box.get();
@@ -488,7 +496,8 @@ fn draw_existing(
     settings: &Settings,
     mode: EditorMode,
 ) -> Option<impl IntoView + use<>> {
-    let looking = mode == EditorMode::Existing || editor.tool == Tool::Broken;
+    let ghost = mode == EditorMode::New;
+    let looking = ghost || mode == EditorMode::Existing || editor.tool == Tool::Broken;
     if !looking {
         return None;
     }
@@ -505,7 +514,12 @@ fn draw_existing(
                     let broken = layout.broken.iter().any(|b| {
                         b.lattice_row == panel.lattice_row && b.column == panel.column
                     });
-                    let class = if broken { "old-panel broken" } else { "old-panel" };
+                    let class = match (broken, ghost) {
+                        (true, true) => "old-panel broken ghost",
+                        (false, true) => "old-panel ghost",
+                        (true, false) => "old-panel broken",
+                        (false, false) => "old-panel",
+                    };
                     let pieces = panel
                         .pieces
                         .iter()
