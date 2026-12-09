@@ -47,6 +47,13 @@ pub struct Background {
     pub base_width_mm: f64,
     /// 0 (invisible) to 1 (solid).
     pub opacity: f64,
+    /// Whether it is drawn. A hidden picture is kept in the file.
+    #[serde(default = "shown")]
+    pub visible: bool,
+}
+
+fn shown() -> bool {
+    true
 }
 
 impl Background {

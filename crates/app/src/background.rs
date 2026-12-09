@@ -99,30 +99,18 @@ pub fn PicturePicker(
                     let view = view_box.get_untracked();
                     let centre = view.centre();
                     editor.update(|e| {
-                        // A replacement keeps the place and width of the old one.
-                        let (x, y, width) = match &e.background {
-                            Some(old) => (old.x_mm, old.y_mm, old.width_mm),
-                            None => {
-                                let width = (view.width * START_SHARE).round();
-                                (
-                                    (centre.x - width / 2.0).round(),
-                                    (centre.y - width * aspect / 2.0).round(),
-                                    width,
-                                )
-                            }
-                        };
-                        let base = e
-                            .background
-                            .as_ref()
-                            .map_or(width, |old| old.base_width_mm.max(1.0));
+                        // A new or replaced picture is fitted to the screen, and that
+                        // size is 100 %, whatever the picture was before.
+                        let width = (view.width * START_SHARE).round();
                         e.background = Some(Background {
-                            base_width_mm: base,
                             image,
-                            x_mm: x,
-                            y_mm: y,
+                            x_mm: (centre.x - width / 2.0).round(),
+                            y_mm: (centre.y - width * aspect / 2.0).round(),
                             width_mm: width,
                             aspect,
+                            base_width_mm: width,
                             opacity: e.background.as_ref().map_or(0.5, |old| old.opacity),
+                            visible: true,
                         });
                         e.message = None;
                         e.selection = Some(Item::Background);
@@ -189,6 +177,21 @@ pub fn PictureProperties(
     view! {
         <fieldset>
             <legend>"Background picture"</legend>
+            <label class="choice">
+                <input
+                    type="checkbox"
+                    prop:checked=move || editor.with(|e| e.background.as_ref().is_some_and(|b| b.visible))
+                    on:change=move |event| {
+                        let on = event_target_checked(&event);
+                        editor.update(|e| {
+                            if let Some(b) = &mut e.background {
+                                b.visible = on;
+                            }
+                        });
+                    }
+                />
+                <span>"Show the picture"</span>
+            </label>
             <label>
                 <span>"Size"</span>
                 <input
@@ -220,7 +223,7 @@ pub fn PictureProperties(
                 />
                 <span class="unit">"%"</span>
             </label>
-            <p class="hint">"100 % is the size it had when you added it."</p>
+            <p class="hint">"100 % is the size it was fitted to when you added it."</p>
             {length_field("Width on plan", editor, |b| b.width_mm, |b, v| {
                 if v > 0.0 {
                     b.width_mm = v;

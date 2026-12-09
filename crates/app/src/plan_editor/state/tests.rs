@@ -838,6 +838,7 @@ fn with_picture() -> EditorState {
         aspect: 0.5,
         base_width_mm: 20_000.0,
         opacity: 0.5,
+        visible: true,
     });
     editor
 }
@@ -893,4 +894,14 @@ fn delete_removes_the_selected_picture() {
 
     assert!(editor.background.is_none());
     assert_eq!(editor.selection, None);
+}
+
+#[test]
+fn a_hidden_picture_cannot_be_picked_up() {
+    let mut editor = with_picture();
+    editor.background.as_mut().unwrap().visible = false;
+    drag(&mut editor, (-1000.0, -1000.0), (-500.0, -800.0));
+
+    assert_eq!(editor.selection, None);
+    assert_eq!(editor.background.unwrap().x_mm, -3000.0);
 }

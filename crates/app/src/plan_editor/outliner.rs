@@ -70,6 +70,27 @@ pub fn Outliner(editor: RwSignal<EditorState>, mode: EditorMode) -> impl IntoVie
                         {group_title(picture_open, "Picture", 1)}
                         <div class="group" hidden=move || !picture_open.get()>
                             {row(editor, Item::Background, String::from("Background picture"), selected, None)}
+                            <button
+                                type="button"
+                                class="eye"
+                                title="Show or hide the picture"
+                                on:click=move |_| {
+                                    editor
+                                        .update(|e| {
+                                            if let Some(b) = &mut e.background {
+                                                b.visible = !b.visible;
+                                            }
+                                        })
+                                }
+                            >
+                                {move || {
+                                    if editor.with(|e| e.background.as_ref().is_some_and(|b| b.visible)) {
+                                        "👁 Shown"
+                                    } else {
+                                        "Hidden"
+                                    }
+                                }}
+                            </button>
                         </div>
                     }
                 });

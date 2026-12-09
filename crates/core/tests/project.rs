@@ -184,6 +184,7 @@ fn picture() -> Background {
         aspect: 0.75,
         base_width_mm: 6_000.0,
         opacity: 0.4,
+        visible: true,
     }
 }
 
@@ -210,6 +211,7 @@ fn a_background_that_is_not_a_picture_or_has_bad_numbers_is_refused() {
     for bad in [
         Background {
             opacity: 1.5,
+            visible: true,
             ..picture()
         },
         Background {

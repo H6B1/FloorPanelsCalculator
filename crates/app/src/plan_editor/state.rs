@@ -580,7 +580,10 @@ impl EditorState {
 
         // The picture is behind everything. Inside a region a click selects the
         // region, unless the picture is already selected.
-        let picture = self.background.as_ref().filter(|_| self.picture_pickable)?;
+        let picture = self
+            .background
+            .as_ref()
+            .filter(|b| self.picture_pickable && b.visible)?;
         let picked = self.selection == Some(Item::Background)
             || !regions(&self.plan).iter().any(|r| r.contains(point));
         (picked && picture::contains(picture, point)).then_some(Handle::Picture)

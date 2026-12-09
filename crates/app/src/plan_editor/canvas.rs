@@ -218,7 +218,13 @@ pub fn Canvas(
                 width=move || view_box.get().width
                 height=move || view_box.get().height()
             />
-            {move || editor.with(|e| e.background.as_ref().map(draw_background))}
+            // The picture is only for tracing walls, so only the design tab shows it.
+            {move || {
+                (mode == EditorMode::Design)
+                    .then(|| {
+                        editor.with(|e| e.background.as_ref().filter(|b| b.visible).map(draw_background))
+                    })
+            }}
             {move || {
                 let view = view_box.get();
                 editor.with(|e| draw_picture_grips(e, view))

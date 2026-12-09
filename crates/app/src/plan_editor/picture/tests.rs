@@ -11,6 +11,7 @@ fn picture() -> Background {
         aspect: 0.5,
         base_width_mm: 4000.0,
         opacity: 0.5,
+        visible: true,
     }
 }
 
