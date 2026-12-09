@@ -26,6 +26,10 @@ pub struct ReportOptions {
     pub buying: bool,
     /// The list of pieces to cut.
     pub cuts: bool,
+    /// Paper turned sideways.
+    pub landscape: bool,
+    /// Before and after pictures on one page (only when both are chosen).
+    pub one_page: bool,
 }
 
 /// The window with the download buttons and the choices for the PDF.
@@ -42,6 +46,10 @@ pub fn ExportDialog(
     let after = RwSignal::new(true);
     let buying = RwSignal::new(true);
     let cuts = RwSignal::new(false);
+    let landscape = RwSignal::new(false);
+    let one_page = RwSignal::new(false);
+    // Putting the two pictures on one page needs both of them.
+    let can_pair = Signal::derive(move || has_before.get() && before.get() && after.get());
 
     let checkbox = |label: &'static str, value: RwSignal<bool>, enabled: Signal<bool>| {
         view! {
@@ -63,6 +71,8 @@ pub fn ExportDialog(
             after: after.get_untracked(),
             buying: buying.get_untracked(),
             cuts: cuts.get_untracked(),
+            landscape: landscape.get_untracked(),
+            one_page: one_page.get_untracked() && can_pair.get_untracked(),
         };
         report.set(Some(options));
         open.set(false);
@@ -102,6 +112,28 @@ pub fn ExportDialog(
                 {checkbox("After: the planned floor", after, always)}
                 {checkbox("Buying details: packs, price, notes", buying, always)}
                 {checkbox("Cut list", cuts, always)}
+                {checkbox("Before and after on one page", one_page, can_pair)}
+                <div class="choice-row">
+                    <span>"Paper"</span>
+                    <label class="choice">
+                        <input
+                            type="radio"
+                            name="orientation"
+                            prop:checked=move || !landscape.get()
+                            on:change=move |_| landscape.set(false)
+                        />
+                        <span>"Portrait"</span>
+                    </label>
+                    <label class="choice">
+                        <input
+                            type="radio"
+                            name="orientation"
+                            prop:checked=move || landscape.get()
+                            on:change=move |_| landscape.set(true)
+                        />
+                        <span>"Landscape"</span>
+                    </label>
+                </div>
                 <small>
                     "The browser's print window opens. Choose \"Save as PDF\" as the printer."
                 </small>
@@ -142,34 +174,62 @@ pub fn Report(
         value.map_or_else(|| String::from("–"), |v| format!("{v:.2} {currency}"))
     };
 
-    let before_page = options.before.then(|| {
+    // Each picture has its legend above it, where it is read first.
+    let before_figure = options.before.then(|| {
         view! {
-            <section class="report-page">
+            <figure class="report-figure">
                 <h2>"Before: the floor as it is today"</h2>
+                <p class="legend">
+                    <span><i class="old"></i>"panel laid today"</span>
+                    <span><i class="broken"></i>"red with a cross: broken panel"</span>
+                </p>
                 {picture(&plan, before_layers(&before))}
-                <p class="legend"><span><i class="old"></i>"panel laid today"</span>
-                    <span><i class="broken"></i>"broken"</span></p>
-            </section>
+            </figure>
         }
     });
-    let after_page = options.after.then(|| {
+    let after_figure = options.after.then(|| {
         let reuse = estimate.reuse.is_some();
         view! {
-            <section class="report-page">
+            <figure class="report-figure">
                 <h2>"After: the planned floor"</h2>
-                {picture(&plan, after_layers(&estimate))}
                 <p class="legend">
                     {reuse
                         .then(|| view! {
-                            <span><i class="kept"></i>"stays"</span>
-                            <span><i class="reused"></i>"reused"</span>
+                            <span><i class="kept"></i>"stays in place"</span>
+                            <span><i class="reused"></i>"reused (lifted)"</span>
                         })}
-                    <span><i class="buy"></i>"new"</span>
+                    <span><i class="buy"></i>"new panel"</span>
                     <span><i class="waste"></i>"offcut"</span>
                 </p>
-            </section>
+                {picture(&plan, after_layers(&estimate))}
+            </figure>
         }
     });
+    // One page with both pictures, or a page for each.
+    let picture_pages = if options.one_page {
+        view! {
+            <section class="report-page report-pair">
+                {before_figure}
+                {after_figure}
+            </section>
+        }
+        .into_any()
+    } else {
+        view! {
+            {before_figure.map(|figure| view! { <section class="report-page">{figure}</section> })}
+            {after_figure.map(|figure| view! { <section class="report-page">{figure}</section> })}
+        }
+        .into_any()
+    };
+    // The paper shape is set for the whole print.
+    let page_rule = format!(
+        "@page {{ size: A4 {}; margin: 12mm; }}",
+        if options.landscape {
+            "landscape"
+        } else {
+            "portrait"
+        }
+    );
 
     let buying_page = options.buying.then(|| {
         let comparison = estimate.reuse.as_ref().map(|reuse| {
@@ -290,10 +350,10 @@ pub fn Report(
     });
 
     view! {
-        <div class="print-report">
+        <div class="print-report" class:landscape=options.landscape>
+            <style>{page_rule}</style>
             <h1>"Floor plan and panels"</h1>
-            {before_page}
-            {after_page}
+            {picture_pages}
             {buying_page}
             {cuts_page}
         </div>

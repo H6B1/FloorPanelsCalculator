@@ -1062,12 +1062,6 @@ td {
   box-shadow: 0 1px 4px rgb(0 0 0 / 40%);
 }
 
-.controls button[aria-pressed="true"] {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
-}
-
 .dimmed {
   opacity: 0.5;
 }
@@ -1146,7 +1140,28 @@ td {
   }
 
   .report-picture {
-    max-height: 22cm;
+    max-height: 21cm;
+  }
+
+  /* Both pictures on one page: side by side on landscape paper, one above the
+     other on portrait paper. */
+  .report-pair {
+    display: grid;
+    gap: 0.5cm;
+    grid-template-columns: 1fr;
+  }
+
+  .report-pair .report-picture {
+    max-height: 10.5cm;
+  }
+
+  .landscape .report-pair {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .landscape .report-pair .report-picture,
+  .landscape .report-picture {
+    max-height: 15cm;
   }
 
   table {
@@ -1220,4 +1235,19 @@ td {
   margin: 0.125rem 0 0.25rem 0.5rem;
   font-size: 0.85rem;
   opacity: 0.85;
+}
+
+.report-figure {
+  margin: 0;
+}
+
+.report-figure h2 {
+  margin: 0 0 0.25rem;
+}
+
+.choice-row {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin: 0.25rem 0;
 }

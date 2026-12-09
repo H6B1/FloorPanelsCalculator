@@ -98,11 +98,14 @@ pub fn Panels(
     let export_open = RwSignal::new(false);
     let report = RwSignal::new(None::<ReportOptions>);
     let has_before = Signal::derive(move || plan.with(|p| !p.existing().is_empty()));
-    // Without a floor that is laid today there is nothing to compare with.
+    // With a floor that is laid today the comparison bar is always there; without
+    // one there is nothing to compare with.
     Effect::new(move |_| {
-        if !has_before.get() {
-            mode.set(ViewMode::After);
-        }
+        mode.set(if has_before.get() {
+            ViewMode::Compare
+        } else {
+            ViewMode::After
+        });
     });
 
     view! {
@@ -129,7 +132,6 @@ pub fn Panels(
                                 split
                                 export_open
                                 report
-                                has_before
                             />
                         }
                             .into_any()
@@ -181,7 +183,6 @@ fn Results(
     split: RwSignal<f64>,
     export_open: RwSignal<bool>,
     report: RwSignal<Option<ReportOptions>>,
-    has_before: Signal<bool>,
 ) -> impl IntoView {
     let cost = estimate.cost.map(|cost| {
         view! {
@@ -428,19 +429,6 @@ fn Results(
                 <p>{areas}</p>
             </div>
             <div class="controls">
-                <button
-                    type="button"
-                    hidden=move || !has_before.get()
-                    aria-pressed=move || (mode.get() == ViewMode::Compare).to_string()
-                    title="Drag the bar over the picture to compare today with the plan"
-                    on:click=move |_| {
-                        mode.update(|m| {
-                            *m = if *m == ViewMode::Compare { ViewMode::After } else { ViewMode::Compare };
-                        })
-                    }
-                >
-                    "⇔ Compare"
-                </button>
                 <button type="button" on:click=move |_| export_open.set(true)>"Summary files…"</button>
                 <Warnings warnings open=warnings_open />
             </div>
