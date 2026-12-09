@@ -205,81 +205,48 @@ fn Results(
         .collect();
     warnings.extend(estimate.notes.iter().cloned());
 
-    // Without existing floors everything is new, so only one box is shown.
+    // Both boxes have the same rows: packs and price, panels and area by kind,
+    // bought area, spares and cuts. Without existing floors only one box is shown.
+    let totals = estimate.use_totals();
+    let cut_new = estimate
+        .floors
+        .iter()
+        .flat_map(|floor| floor.layout.panels.iter().zip(&floor.uses))
+        .filter(|(panel, used)| panel.is_cut() && **used != floor_core::PanelUse::Kept)
+        .count();
     let with_reuse = estimate.reuse.as_ref().map(|reuse| {
-        let totals = estimate.use_totals();
-        let share_row = |class: &'static str, name: &'static str, share: floor_core::UseShare| {
-            view! {
-                <tr>
-                    <th><i class=class></i>{name}</th>
-                    <td>{share.panels}</td>
-                    <td>{format!("{:.2} m²", share.area_m2)}</td>
-                </tr>
-            }
-        };
-        view! {
-            <div class="card totals-card">
-                <h3>"With reusing today's floor"</h3>
-                <dl class="totals">
-                    <div>
-                        <dt>"Packs to buy"</dt>
-                        <dd>{reuse.packs}</dd>
-                    </div>
-                    <div>
-                        <dt>"Price"</dt>
-                        <dd>{money(reuse.cost)}</dd>
-                    </div>
-                </dl>
-                <table class="shares">
-                    <thead>
-                        <tr><th></th><th>"Panels"</th><th>"Area"</th></tr>
-                    </thead>
-                    <tbody>
-                        {share_row("kept", "Stay in place", totals.kept)}
-                        {share_row("reused", "Reused", totals.reused)}
-                        {share_row("buy", "New", totals.new)}
-                    </tbody>
-                </table>
-                <p>{format!("Spare panels: {}.", reuse.spare_panels)}</p>
-            </div>
-        }
+        totals_card(
+            "With reusing today's floor",
+            reuse.packs,
+            money(reuse.cost),
+            vec![
+                ("kept", "Stay in place", totals.kept),
+                ("reused", "Reused", totals.reused),
+                ("buy", "New", totals.new),
+            ],
+            reuse.bought_area_m2,
+            reuse.spare_panels,
+            cut_new,
+        )
     });
     let reuse_used = with_reuse.is_some();
-
-    let without_reuse = view! {
-        <div class="card totals-card">
-            <h3>{if reuse_used { "Without reusing" } else { "New floor" }}</h3>
-            <dl class="totals">
-                <div>
-                    <dt>"Packs to buy"</dt>
-                    <dd>{estimate.packs}</dd>
-                </div>
-                <div>
-                    <dt>"Price"</dt>
-                    <dd>{money(estimate.cost)}</dd>
-                </div>
-                <div>
-                    <dt>"Panels"</dt>
-                    <dd>{estimate.panels}</dd>
-                </div>
-                <div>
-                    <dt>"Cut"</dt>
-                    <dd>{estimate.cut_panels}</dd>
-                </div>
-                <div>
-                    <dt>"Spare"</dt>
-                    <dd>{estimate.spare_panels}</dd>
-                </div>
-            </dl>
-            <p>
-                {format!(
-                    "Floor {:.2} m², bought {:.2} m².",
-                    estimate.floor_area_m2,
-                    estimate.bought_area_m2,
-                )}
-            </p>
-        </div>
+    let all = floor_core::UseShare {
+        panels: estimate.panels,
+        area_m2: estimate.floor_area_m2,
     };
+    let without_reuse = totals_card(
+        if reuse_used {
+            "Without reusing"
+        } else {
+            "New floor"
+        },
+        estimate.packs,
+        money(estimate.cost),
+        vec![("buy", "New", all)],
+        estimate.bought_area_m2,
+        estimate.spare_panels,
+        estimate.cut_panels,
+    );
 
     // The cut list: the whole card folds, and each size unfolds into its panels.
     // Pointing at a size or a panel marks it on the picture.
@@ -419,6 +386,54 @@ fn Results(
                 <Warnings warnings open=warnings_open />
             </div>
             <ZoomButtons zoom=Callback::new(zoom) focus=Callback::new(fit) />
+        </div>
+    }
+}
+
+/// One box of the summary: packs and price, panels and area by kind, bought area,
+/// spares and cuts.
+fn totals_card(
+    title: &'static str,
+    packs: usize,
+    price: String,
+    shares: Vec<(&'static str, &'static str, floor_core::UseShare)>,
+    bought_m2: f64,
+    spare: usize,
+    cut: usize,
+) -> impl IntoView {
+    let rows = shares
+        .into_iter()
+        .map(|(class, name, share)| {
+            view! {
+                <tr>
+                    <th><i class=class></i>{name}</th>
+                    <td>{share.panels}</td>
+                    <td>{format!("{:.2} m²", share.area_m2)}</td>
+                </tr>
+            }
+        })
+        .collect_view();
+    view! {
+        <div class="card totals-card">
+            <h3>{title}</h3>
+            <dl class="totals">
+                <div>
+                    <dt>"Packs to buy"</dt>
+                    <dd>{packs}</dd>
+                </div>
+                <div>
+                    <dt>"Price"</dt>
+                    <dd>{price}</dd>
+                </div>
+            </dl>
+            <table class="shares">
+                <thead>
+                    <tr><th></th><th>"Panels"</th><th>"Area"</th></tr>
+                </thead>
+                <tbody>{rows}</tbody>
+            </table>
+            <p>{format!("Bought: {bought_m2:.2} m²")}</p>
+            <p>{format!("Spare panels: {spare}. Cut panels: {cut}.")}</p>
         </div>
     }
 }

@@ -12,6 +12,7 @@ other end instead.
 
 # UI/UX STEP (collect here, fix together):
 - the selected floor in the lists/plan is orange on gray: the contrast is bad (found 9 Dec 2026)
+- summary boxes ("with reusing" / "without reusing" / "new floor"): the new common layout (packs and price, panels and area table, bought m2, spare and cut panels) does not look good, needs a UI/UX redesign (found 9 Dec 2026)
 
 # TODO:
 - cuts list is very long maybe it should be presented differently
