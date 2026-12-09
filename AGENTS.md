@@ -55,6 +55,14 @@ matches "0 failed"). Release profile is size optimised (`opt-level "z"`, lto).
 Dependencies: `leptos 0.8` (csr), `geo` (polygon boolean ops and buffer), `serde`,
 `web-sys`, `js-sys`, `wasm-bindgen-futures`, `console_error_panic_hook`.
 
+### Deployment
+
+The `Deploy` workflow runs the tests and publishes the app to GitHub Pages on each push
+to `main` or `master` (so after each merged pull request); the `CI` workflow checks
+every pull request. Pages needs **Settings → Pages → Source: GitHub Actions** once, and
+the build uses `--public-url "/<repository name>/"` because Pages serves from there.
+This is the author's own hosted copy; the README only links to it.
+
 ## 4. Verifying the UI headlessly
 
 There is no automated UI test; the scripts are throwaway. The method that works:
