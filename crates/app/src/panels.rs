@@ -1,13 +1,17 @@
-//! The second screen: the rules on the left, the results on the right.
+//! The summary tab: totals, tables, the picture of the result with a before/after
+//! comparison, and the files to take away. The rules form is on the new floor tab.
 
-use floor_core::{Estimate, Plan, Warning, estimate};
+use floor_core::{
+    Estimate, ExistingLayout, Plan, Project, Warning, estimate, lay_existing, regions,
+};
 use leptos::prelude::*;
 
 use crate::calculation::FormValues;
 use crate::field::{Field, LengthField};
 use crate::plan_editor::ViewBox;
 use crate::preferences::prefs;
-use crate::preview::{FIT_SPACE, Preview};
+use crate::preview::{FIT_SPACE, Preview, ViewMode};
+use crate::report::{ExportDialog, Report, ReportOptions};
 use crate::units::Units;
 use crate::zoom_buttons::ZoomButtons;
 
@@ -55,15 +59,25 @@ impl Form {
 
 /// The whole screen. Nothing is calculated while it is hidden.
 #[component]
-pub fn Panels(form: Form, plan: Memo<Plan>, visible: Signal<bool>) -> impl IntoView {
+pub fn Panels(
+    form: Form,
+    plan: Memo<Plan>,
+    project: Memo<Project>,
+    visible: Signal<bool>,
+) -> impl IntoView {
     // A "memo" is calculated from signals, again whenever one of them changes.
     let result = Memo::new(move |_| {
         if !visible.get() {
             return None;
         }
         Some(form.values().to_settings().and_then(|settings| {
-            plan.with(|plan| estimate(plan, &settings))
-                .map_err(|error| error.to_string())
+            plan.with(|plan| {
+                let estimate = estimate(plan, &settings).map_err(|error| error.to_string())?;
+                // What lies there today, for the "before" picture.
+                let before =
+                    lay_existing(plan.existing(), &regions(plan), &settings).unwrap_or_default();
+                Ok((estimate, before))
+            })
         }))
     });
 
@@ -78,14 +92,24 @@ pub fn Panels(form: Form, plan: Memo<Plan>, visible: Signal<bool>) -> impl IntoV
             fitted.set(false);
         }
     });
+    let mode = RwSignal::new(ViewMode::After);
+    let split = RwSignal::new(0.5);
+    let export_open = RwSignal::new(false);
+    let report = RwSignal::new(None::<ReportOptions>);
+    let has_before = Signal::derive(move || plan.with(|p| !p.existing().is_empty()));
+    // Without a floor that is laid today there is nothing to compare with.
+    Effect::new(move |_| {
+        if !has_before.get() {
+            mode.set(ViewMode::After);
+        }
+    });
 
     view! {
         <div class="columns">
-            <SettingsForm form />
             <section class="stage" aria-live="polite">
                 {move || match result.get() {
                     // `into_any` gives all branches the same type.
-                    Some(Ok(estimate)) => {
+                    Some(Ok((estimate, before))) => {
                         // Reading these here redraws the results when only the
                         // currency, the unit or a door changes.
                         let currency = prefs().currency.get();
@@ -93,12 +117,18 @@ pub fn Panels(form: Form, plan: Memo<Plan>, visible: Signal<bool>) -> impl IntoV
                         view! {
                             <Results
                                 estimate
+                                before
                                 plan=plan.get()
                                 currency
                                 units
                                 warnings_open
                                 view_box
                                 fitted
+                                mode
+                                split
+                                export_open
+                                report
+                                has_before
                             />
                         }
                             .into_any()
@@ -108,27 +138,28 @@ pub fn Panels(form: Form, plan: Memo<Plan>, visible: Signal<bool>) -> impl IntoV
                     }
                     None => ().into_any(),
                 }}
+                <ExportDialog open=export_open project has_before report />
             </section>
         </div>
     }
 }
 
+/// The five rules that apply to every floor.
 #[component]
-fn SettingsForm(form: Form) -> impl IntoView {
+pub fn RulesForm(form: Form) -> impl IntoView {
     view! {
         <form on:submit=|event| event.prevent_default()>
-            <p class="hint">
-                "The panels, pattern and price belong to each floor. Select a floor on the "
-                "floor plan to change them. These rules are the same for all floors. Units "
-                "and currency are in the settings (the gear in the top right corner)."
-            </p>
             <fieldset>
-                <legend>"Rules"</legend>
+                <legend>"Rules for all floors"</legend>
                 <LengthField label="Wall gap" value=form.wall_gap />
                 <Field label="Spare" value=form.spare_percent unit="%" />
                 <LengthField label="Minimum end piece" value=form.min_piece />
                 <LengthField label="Minimum row width" value=form.min_row_width />
                 <LengthField label="Saw cut width" value=form.saw_kerf />
+                <small>
+                    "The panels, pattern and price belong to each floor: select a floor in the "
+                    "list. Units and currency are in the settings (the gear)."
+                </small>
             </fieldset>
         </form>
     }
@@ -138,12 +169,18 @@ fn SettingsForm(form: Form) -> impl IntoView {
 #[component]
 fn Results(
     estimate: Estimate,
+    before: Vec<ExistingLayout>,
     plan: Plan,
     currency: String,
     units: Units,
     warnings_open: RwSignal<bool>,
     view_box: RwSignal<ViewBox>,
     fitted: RwSignal<bool>,
+    mode: RwSignal<ViewMode>,
+    split: RwSignal<f64>,
+    export_open: RwSignal<bool>,
+    report: RwSignal<Option<ReportOptions>>,
+    has_before: Signal<bool>,
 ) -> impl IntoView {
     let cost = estimate.cost.map(|cost| {
         view! {
@@ -303,7 +340,48 @@ fn Results(
     // The picture fills the screen. The numbers float over it, so the plan can be
     // as large as possible and stays in the middle.
     view! {
-        <Preview estimate plan view_box fitted />
+        <Preview
+            estimate=estimate.clone()
+            plan=plan.clone()
+            before=before.clone()
+            view_box
+            fitted
+            mode
+            split
+        />
+        {move || {
+            report
+                .get()
+                .map(|options| {
+                    view! {
+                        <Report
+                            options
+                            estimate=estimate.clone()
+                            before=before.clone()
+                            plan=plan.clone()
+                            currency=currency.clone()
+                            units
+                        />
+                    }
+                })
+        }}
+        <div class="compare-line" hidden=move || mode.get() != ViewMode::Compare style:left=move || format!("{}%", split.get() * 100.0)></div>
+        <div class="compare-bar card" hidden=move || mode.get() != ViewMode::Compare>
+            <span>"Today"</span>
+            <input
+                type="range"
+                min="0"
+                max="100"
+                aria-label="Compare today with the plan"
+                prop:value=move || (split.get() * 100.0).round().to_string()
+                on:input=move |event| {
+                    if let Ok(percent) = event_target_value(&event).parse::<f64>() {
+                        split.set((percent / 100.0).clamp(0.0, 1.0));
+                    }
+                }
+            />
+            <span>"Planned"</span>
+        </div>
         <div class="overlay">
             <div class="card totals-card">
                 {comparison}
@@ -329,6 +407,21 @@ fn Results(
                 <p>{areas}</p>
             </div>
             <div class="controls">
+                <div class="view-modes card" hidden=move || !has_before.get()>
+                    {[("Plan", ViewMode::After), ("Today", ViewMode::Before), ("Compare", ViewMode::Compare)]
+                        .map(|(text, value)| {
+                            view! {
+                                <button
+                                    type="button"
+                                    aria-pressed=move || (mode.get() == value).to_string()
+                                    on:click=move |_| mode.set(value)
+                                >
+                                    {text}
+                                </button>
+                            }
+                        })}
+                </div>
+                <button type="button" on:click=move |_| export_open.set(true)>"Summary files…"</button>
                 <Warnings warnings open=warnings_open />
             </div>
             <ZoomButtons zoom=Callback::new(zoom) focus=Callback::new(fit) />

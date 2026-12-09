@@ -3,6 +3,7 @@
 use floor_core::{OpeningKind, WallRef, regions};
 use leptos::prelude::*;
 
+use super::EditorMode;
 use super::state::{EditorState, Item};
 
 /// One row of the list.
@@ -45,7 +46,7 @@ fn group_title(open: RwSignal<bool>, title: &'static str, count: usize) -> impl 
 }
 
 #[component]
-pub fn Outliner(editor: RwSignal<EditorState>) -> impl IntoView {
+pub fn Outliner(editor: RwSignal<EditorState>, mode: EditorMode) -> impl IntoView {
     // Rebuilt when the plan or the selection changes.
     let shown = Memo::new(move |_| editor.with(|e| (e.plan.clone(), e.selection)));
     // Which groups are open. Kept here, so folding survives the rebuilds above.
@@ -98,7 +99,12 @@ pub fn Outliner(editor: RwSignal<EditorState>) -> impl IntoView {
                 .enumerate()
                 .map(|(index, region)| {
                     let text = format!("Region {} · {:.2} m²", index + 1, region.area_mm2 / 1e6);
-                    row(editor, Item::Region(index), text, selected, plan.floor_covering(region))
+                    let tint = match mode {
+                        EditorMode::Existing => plan.existing_covering(region),
+                        EditorMode::New => plan.floor_covering(region),
+                        EditorMode::Design => None,
+                    };
+                    row(editor, Item::Region(index), text, selected, tint)
                 })
                 .collect_view();
 
@@ -137,52 +143,77 @@ pub fn Outliner(editor: RwSignal<EditorState>) -> impl IntoView {
                 view! { <div class="group" hidden=move || !open.get()>{rows}</div> }
             };
 
+            let design = mode == EditorMode::Design;
+            let planned = mode == EditorMode::New;
+            let laid = mode == EditorMode::Existing;
             view! {
-                {group_title(outline_open, "Outline", corner_count)}
-                {group(
-                    outline_open,
-                    view! {
-                        {row(
-                            editor,
-                            Item::Outline,
-                            String::from("Outline"),
-                            selected,
-                            None,
-                        )}
-                        <div class="children">{corners}</div>
-                    }
-                        .into_any(),
-                )}
-                {group_title(walls_open, "Inner walls", wall_count)}
-                {group(walls_open, walls.into_any())}
-                {group_title(doors_open, "Doors", door_count)}
-                {group(doors_open, doors.into_any())}
-                {group_title(windows_open, "Windows", window_count)}
-                {group(windows_open, windows.into_any())}
+                {design
+                    .then(|| {
+                        view! {
+                            {group_title(outline_open, "Outline", corner_count)}
+                            {group(
+                                outline_open,
+                                view! {
+                                    {row(
+                                        editor,
+                                        Item::Outline,
+                                        String::from("Outline"),
+                                        selected,
+                                        None,
+                                    )}
+                                    <div class="children">{corners}</div>
+                                }
+                                    .into_any(),
+                            )}
+                            {group_title(walls_open, "Inner walls", wall_count)}
+                            {group(walls_open, walls.into_any())}
+                            {group_title(doors_open, "Doors", door_count)}
+                            {group(doors_open, doors.into_any())}
+                            {group_title(windows_open, "Windows", window_count)}
+                            {group(windows_open, windows.into_any())}
+                        }
+                    })}
                 {group_title(regions_open, "Regions", region_count)}
                 {group(regions_open, areas.into_any())}
-                {group_title(floors_open, "Floors", floor_count)}
-                {group(
-                    floors_open,
-                    view! {
-                        {floor_rows}
-                        <button type="button" on:click=move |_| editor.update(EditorState::add_floor)>
-                            "Add floor"
-                        </button>
-                    }
-                        .into_any(),
-                )}
-                {group_title(existing_open, "Existing floors", existing_count)}
-                {group(
-                    existing_open,
-                    view! {
-                        {existing_rows}
-                        <button type="button" on:click=move |_| editor.update(EditorState::add_existing)>
-                            "Add existing floor"
-                        </button>
-                    }
-                        .into_any(),
-                )}
+                {planned
+                    .then(|| {
+                        view! {
+                            {group_title(floors_open, "Floors", floor_count)}
+                            {group(
+                                floors_open,
+                                view! {
+                                    {floor_rows}
+                                    <button type="button" on:click=move |_| editor.update(EditorState::add_floor)>
+                                        "Add floor"
+                                    </button>
+                                }
+                                    .into_any(),
+                            )}
+                            {(existing_count == 0)
+                                .then(|| view! {
+                                    <p class="hint">
+                                        "To reuse the floor that is laid today, describe it on the "
+                                        "\"Existing floor\" tab first, then let a floor follow it."
+                                    </p>
+                                })}
+                        }
+                    })}
+                {laid
+                    .then(|| {
+                        view! {
+                            {group_title(existing_open, "Existing floors", existing_count)}
+                            {group(
+                                existing_open,
+                                view! {
+                                    {existing_rows}
+                                    <button type="button" on:click=move |_| editor.update(EditorState::add_existing)>
+                                        "Add existing floor"
+                                    </button>
+                                }
+                                    .into_any(),
+                            )}
+                        }
+                    })}
             }
                 .into_any()
         }}

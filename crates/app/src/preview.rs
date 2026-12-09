@@ -1,7 +1,9 @@
 //! A drawing of the calculated floor, made with SVG (vector graphics built into
 //! browsers).
 
-use floor_core::{Estimate, Mirror, OpeningKind, PanelUse, Plan, Point, Swing, WallRef};
+use floor_core::{
+    Estimate, ExistingLayout, Mirror, OpeningKind, PanelUse, Plan, Point, Swing, WallRef,
+};
 use leptos::prelude::*;
 use leptos::{ev, svg};
 
@@ -10,6 +12,17 @@ use crate::plan_editor::ViewBox;
 /// The view is this many times larger than the plan, which leaves room for the
 /// numbers that float over the picture.
 pub const FIT_SPACE: f64 = 1.45;
+
+/// What the results picture shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ViewMode {
+    /// The planned floor.
+    After,
+    /// The floor that is laid today.
+    Before,
+    /// Both: today on the left of a slider, planned on the right.
+    Compare,
+}
 
 /// Draws the panels of every floor, with walls, doors and windows. Offcuts are
 /// faint red. It fills its parent. Dragging moves the picture and the wheel
@@ -21,8 +34,13 @@ pub const FIT_SPACE: f64 = 1.45;
 pub fn Preview(
     estimate: Estimate,
     plan: Plan,
+    /// The floor that is laid today, for the "before" picture.
+    before: Vec<ExistingLayout>,
     view_box: RwSignal<ViewBox>,
     fitted: RwSignal<bool>,
+    mode: RwSignal<ViewMode>,
+    /// Where the slider of the comparison is, from 0 (left) to 1 (right).
+    split: RwSignal<f64>,
 ) -> impl IntoView {
     // A reference to the SVG element, to ask the browser how big it is.
     let element = NodeRef::<svg::Svg>::new();
@@ -91,8 +109,62 @@ pub fn Preview(
         }
     };
 
-    // Layers, from the bottom: whole panels in red, then the used pieces on top
-    // so that only offcuts stay red, then the walls.
+    let after = after_layers(&estimate);
+    let before_layers = before_layers(&before);
+    let walls = wall_layers(&plan);
+
+    view! {
+        <svg
+            node_ref=element
+            class="preview"
+            viewBox=move || {
+                let v = view_box.get();
+                format!("{} {} {} {}", v.x, v.y, v.width, v.height())
+            }
+            role="img"
+            aria-label="Floor layout"
+            on:pointerdown=pointer_down
+            on:pointermove=pointer_move
+            on:pointerup=move |_| drag.set(None)
+            on:pointercancel=move |_| drag.set(None)
+            on:wheel=wheel
+            on:contextmenu=|event| event.prevent_default()
+        >
+            // Everything right of the slider is the planned floor, so the clip is
+            // given in millimetres on the plan and follows the view.
+            <defs>
+                <clipPath id="after-clip">
+                    <rect
+                        x=move || {
+                            let v = view_box.get();
+                            v.x + v.width * split.get()
+                        }
+                        y=move || view_box.get().y
+                        width=move || {
+                            let v = view_box.get();
+                            v.width * (1.0 - split.get())
+                        }
+                        height=move || view_box.get().height()
+                    />
+                </clipPath>
+            </defs>
+            <g style:display=move || if mode.get() == ViewMode::After { "none" } else { "inline" }>
+                {before_layers}
+            </g>
+            <g
+                style:display=move || if mode.get() == ViewMode::Before { "none" } else { "inline" }
+                clip-path=move || if mode.get() == ViewMode::Compare { "url(#after-clip)" } else { "none" }
+            >
+                {after}
+            </g>
+            {walls}
+        </svg>
+    }
+}
+
+/// The planned panels: whole panels in faint red, then the used pieces on top so
+/// that only offcuts stay red.
+pub fn after_layers(estimate: &Estimate) -> impl IntoView + use<> {
     let whole_panels = estimate
         .floors
         .iter()
@@ -101,9 +173,7 @@ pub fn Preview(
                 .layout
                 .panels
                 .iter()
-                .map(|placed| {
-                    view! { <polygon class="offcut" points=point_list(&placed.shape) /> }
-                })
+                .map(|placed| view! { <polygon class="offcut" points=point_list(&placed.shape) /> })
                 .collect_view();
             view! { <g transform=floor_transform(floor.direction_deg, floor.mirror)>{panels}</g> }
         })
@@ -145,6 +215,51 @@ pub fn Preview(
             }
         })
         .collect_view();
+    view! {
+        {whole_panels}
+        {pieces}
+    }
+}
+
+/// The panels laid today. Broken ones are red with a cross.
+pub fn before_layers(layouts: &[ExistingLayout]) -> impl IntoView + use<> {
+    layouts
+        .iter()
+        .map(|layout| {
+            let panels = layout
+                .layout
+                .panels
+                .iter()
+                .map(|panel| {
+                    let broken = layout
+                        .broken
+                        .iter()
+                        .any(|b| b.lattice_row == panel.lattice_row && b.column == panel.column);
+                    let class = if broken { "old-panel broken" } else { "old-panel" };
+                    let pieces = panel
+                        .pieces
+                        .iter()
+                        .map(|piece| view! { <polygon class=class points=point_list(&piece.outline) /> })
+                        .collect_view();
+                    let cross = broken
+                        .then(|| panel.pieces.first().map(|p| p.bounds))
+                        .flatten()
+                        .map(|b| {
+                            view! {
+                                <line class="cross" x1=b.x y1=b.y x2=b.right() y2=b.bottom() />
+                                <line class="cross" x1=b.x y1=b.bottom() x2=b.right() y2=b.y />
+                            }
+                        });
+                    view! { {pieces} {cross} }
+                })
+                .collect_view();
+            view! { <g transform=floor_transform(layout.direction_deg, layout.mirror)>{panels}</g> }
+        })
+        .collect_view()
+}
+
+/// Walls, doors and windows, drawn over the panels.
+pub fn wall_layers(plan: &Plan) -> impl IntoView + use<> {
     let outline_shape = (!plan.outline().is_empty())
         .then(|| view! { <polygon class="wall" points=point_list(plan.outline()) /> });
     let inner_walls = plan
@@ -174,7 +289,7 @@ pub fn Preview(
                 OpeningKind::Door => "door",
                 OpeningKind::Window => "window",
             };
-            let arc = swing_paths(&plan, opening);
+            let arc = swing_paths(plan, opening);
             let hole = matches!(opening.host, WallRef::Inner(_)).then(|| {
                 let thickness = plan.thickness_of(opening.host);
                 view! {
@@ -195,30 +310,10 @@ pub fn Preview(
             })
         })
         .collect_view();
-
     view! {
-        <svg
-            node_ref=element
-            class="preview"
-            viewBox=move || {
-                let v = view_box.get();
-                format!("{} {} {} {}", v.x, v.y, v.width, v.height())
-            }
-            role="img"
-            aria-label="Floor layout"
-            on:pointerdown=pointer_down
-            on:pointermove=pointer_move
-            on:pointerup=move |_| drag.set(None)
-            on:pointercancel=move |_| drag.set(None)
-            on:wheel=wheel
-            on:contextmenu=|event| event.prevent_default()
-        >
-            {whole_panels}
-            {pieces}
-            {inner_walls}
-            {openings}
-            {outline_shape}
-        </svg>
+        {inner_walls}
+        {openings}
+        {outline_shape}
     }
 }
 

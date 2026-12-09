@@ -1,11 +1,13 @@
 //! The drawing area: shows the plan and reports mouse actions.
 
 use floor_core::{
-    Alignment, OpeningKind, Plan, Point, Settings, Wall, WallRef, lay_existing, regions,
+    Alignment, Background, OpeningKind, PanelUse, Plan, Point, Settings, Wall, WallRef, estimate,
+    lay_existing, regions,
 };
 use leptos::prelude::*;
 use leptos::{ev, svg};
 
+use super::EditorMode;
 use super::floor_marker::marker;
 use super::labels::{Text, declutter, outside, upright};
 use super::snap::{angle, directions_of, guide_lines, round_angle, snap_with};
@@ -26,6 +28,12 @@ pub fn Canvas(
     tool_input: Signal<Option<ToolInput>>,
     /// Project rules; they decide where existing panels lie.
     settings: Signal<Settings>,
+    /// What the tab is for: it decides what is drawn on the plan.
+    mode: EditorMode,
+    /// Whether the tab is on screen. Hidden drawings cannot be measured.
+    visible: Signal<bool>,
+    /// The picture under the plan.
+    background: RwSignal<Option<Background>>,
 ) -> impl IntoView {
     // A reference to the SVG element, to ask the browser where it is on screen.
     let element = NodeRef::<svg::Svg>::new();
@@ -62,6 +70,12 @@ pub fn Canvas(
         }
     });
     window_event_listener(ev::resize, move |_| measure());
+    // A tab that was hidden has no size until it is shown.
+    Effect::new(move |_| {
+        if visible.get() {
+            measure();
+        }
+    });
 
     // Screen position of the mouse as a fraction of the drawing area.
     let fraction = move |client_x: i32, client_y: i32| {
@@ -205,14 +219,19 @@ pub fn Canvas(
                 width=move || view_box.get().width
                 height=move || view_box.get().height()
             />
+            {move || background.with(|b| b.as_ref().map(draw_background))}
             {move || {
                 let view = view_box.get();
                 let units = prefs().units.get();
-                editor.with(|e| draw_plan(e, view, units))
+                editor.with(|e| draw_plan(e, view, units, mode))
             }}
             {move || {
                 let rules = settings.get();
-                editor.with(|e| draw_existing(e, &rules))
+                editor.with(|e| draw_existing(e, &rules, mode))
+            }}
+            {move || {
+                let rules = settings.get();
+                (mode == EditorMode::New).then(|| editor.with(|e| draw_planned(e, &rules)))
             }}
             {move || {
                 let view = view_box.get();
@@ -242,7 +261,12 @@ pub fn Canvas(
 }
 
 /// Regions, outline, inner walls, doors and windows.
-fn draw_plan(editor: &EditorState, view: ViewBox, units: Units) -> impl IntoView + use<> {
+fn draw_plan(
+    editor: &EditorState,
+    view: ViewBox,
+    units: Units,
+    mode: EditorMode,
+) -> impl IntoView + use<> {
     let size = view.text_size();
     let plan = &editor.plan;
 
@@ -252,9 +276,22 @@ fn draw_plan(editor: &EditorState, view: ViewBox, units: Units) -> impl IntoView
         .enumerate()
         .map(|(index, region)| {
             let d: String = region.rings().iter().map(|ring| ring_path(ring)).collect();
-            let floor = plan.floor_covering(region);
+            // The tint shows the floor that is planned, or the one that is laid today.
+            let floor = match mode {
+                EditorMode::Design => None,
+                EditorMode::Existing => plan.existing_covering(region),
+                EditorMode::New => plan.floor_covering(region),
+            };
             let selected = editor.selection == Some(Item::Region(index))
-                || (floor.is_some() && editor.selection == floor.map(Item::Floor));
+                || (floor.is_some()
+                    && editor.selection
+                        == floor.map(|f| {
+                            if mode == EditorMode::Existing {
+                                Item::Existing(f)
+                            } else {
+                                Item::Floor(f)
+                            }
+                        }));
             // Each floor has its own tint.
             let tint = floor.map_or(String::from("no-floor"), |f| format!("floor-{}", f % 6));
             let class = if selected {
@@ -368,7 +405,12 @@ fn draw_plan(editor: &EditorState, view: ViewBox, units: Units) -> impl IntoView
         .collect_view();
 
     // Where each floor starts and which way its rows run.
-    let markers = (0..plan.floors().len())
+    let marker_floors = if mode == EditorMode::New {
+        plan.floors().len()
+    } else {
+        0
+    };
+    let markers = (0..marker_floors)
         .filter_map(|index| {
             // A floor that continues another one follows its pattern.
             let mut source = index;
@@ -431,11 +473,13 @@ fn selection_texts(editor: &EditorState, size: f64, units: Units) -> Vec<Text> {
     texts
 }
 
-/// The panels of the existing floors, while they are being looked at: with the
-/// broken-panel tool, or when an existing floor is selected. Broken ones are red.
-fn draw_existing(editor: &EditorState, settings: &Settings) -> Option<impl IntoView + use<>> {
-    let looking =
-        editor.tool == Tool::Broken || matches!(editor.selection, Some(Item::Existing(_)));
+/// The panels laid today, live, on the "Existing floor" tab. Broken ones are red.
+fn draw_existing(
+    editor: &EditorState,
+    settings: &Settings,
+    mode: EditorMode,
+) -> Option<impl IntoView + use<>> {
+    let looking = mode == EditorMode::Existing || editor.tool == Tool::Broken;
     if !looking {
         return None;
     }
@@ -475,6 +519,58 @@ fn draw_existing(editor: &EditorState, settings: &Settings) -> Option<impl IntoV
         })
         .collect_view();
     Some(floors)
+}
+
+/// The planned panels, live, on the "New floor" tab: new ones brown, panels that
+/// stay green and reused ones blue, offcuts faint red.
+fn draw_planned(editor: &EditorState, settings: &Settings) -> Option<impl IntoView + use<>> {
+    let result = estimate(&editor.plan, settings).ok()?;
+    let floors = result
+        .floors
+        .iter()
+        .map(|floor| {
+            let whole = floor.layout.panels.iter().map(|placed| {
+                view! { <polygon class="plan-piece offcut" points=point_list(&placed.shape) /> }
+            });
+            let used = floor
+                .layout
+                .panels
+                .iter()
+                .zip(&floor.uses)
+                .flat_map(|(placed, used)| placed.pieces.iter().map(move |piece| (piece, *used)))
+                .map(|(piece, used)| {
+                    let class = match used {
+                        PanelUse::Kept => "plan-piece kept",
+                        PanelUse::Reused => "plan-piece reused",
+                        PanelUse::Buy => "plan-piece",
+                    };
+                    view! { <polygon class=class points=point_list(&piece.outline) /> }
+                });
+            view! {
+                <g transform=floor_transform(floor.direction_deg, floor.mirror)>
+                    {whole.collect_view()}
+                    {used.collect_view()}
+                </g>
+            }
+        })
+        .collect_view();
+    Some(floors)
+}
+
+/// The picture under the plan.
+fn draw_background(background: &Background) -> impl IntoView + use<> {
+    view! {
+        <image
+            class="background"
+            href=background.image.clone()
+            x=background.x_mm
+            y=background.y_mm
+            width=background.width_mm
+            height=background.height_mm()
+            preserveAspectRatio="none"
+            opacity=background.opacity
+        />
+    }
 }
 
 /// Handles, the highlight under the mouse, and what is selected.

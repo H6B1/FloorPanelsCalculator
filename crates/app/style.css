@@ -219,7 +219,7 @@ main > section {
 /* The results screen: the form and the results scroll separately. */
 .columns {
   display: grid;
-  grid-template-columns: minmax(16rem, 20rem) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 1.5rem;
   height: 100%;
 }
@@ -587,7 +587,7 @@ button.link {
   border: 1px solid var(--line);
 }
 
-.stage .preview {
+.stage > .preview {
   position: absolute;
   inset: 0;
   display: block;
@@ -792,7 +792,8 @@ td {
 }
 
 /* Panels of the existing floor, seen with the broken-panel tool. */
-.canvas .old-panel {
+.canvas .old-panel,
+.preview .old-panel {
   fill: #b9a27a;
   fill-opacity: 0.45;
   stroke: #7a6a4a;
@@ -800,12 +801,14 @@ td {
   pointer-events: none;
 }
 
-.canvas .old-panel.broken {
+.canvas .old-panel.broken,
+.preview .old-panel.broken {
   fill: #d33a2c;
   fill-opacity: 0.55;
 }
 
-.canvas .cross {
+.canvas .cross,
+.preview .cross {
   stroke: #8f1d12;
   stroke-width: 2;
   pointer-events: none;
@@ -990,5 +993,184 @@ td {
 
 .unit-row input[type="text"] {
   width: 100%;
+  min-width: 0;
+}
+
+/* The planned panels, live on the tab of the new floor. */
+.canvas .plan-piece {
+  fill: #d9b98c;
+  fill-opacity: 0.8;
+  stroke: #6b4f2a;
+  stroke-width: 1;
+  pointer-events: none;
+}
+
+.canvas .plan-piece.offcut {
+  fill: rgb(220 40 40 / 18%);
+  stroke: rgb(220 40 40 / 45%);
+}
+
+.canvas .plan-piece.kept {
+  fill: #9cc89b;
+  stroke: #2f6b2e;
+}
+
+.canvas .plan-piece.reused {
+  fill: #8fb8e0;
+  stroke: #24557f;
+}
+
+.canvas .background {
+  pointer-events: none;
+}
+
+/* ---- summary: comparison, modes ---- */
+.view-modes {
+  display: flex;
+  gap: 0.25rem;
+  padding: 0.25rem;
+}
+
+.view-modes button[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+/* A line over the picture where today ends and the plan begins. */
+.compare-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-left: 2px solid var(--accent);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.compare-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 0.75rem;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  z-index: 3;
+  width: min(32rem, 70%);
+}
+
+.compare-bar input {
+  flex: 1;
+}
+
+.dimmed {
+  opacity: 0.5;
+}
+
+.background-section label.file {
+  display: inline-block;
+}
+
+.report-picture {
+  position: static;
+  cursor: default;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 10 / 7;
+  border: 1px solid var(--line);
+}
+
+.legend i.old {
+  background: #b9a27a;
+}
+
+.legend i.broken {
+  background: #d33a2c;
+}
+
+.legend i.waste {
+  background: rgb(220 40 40 / 30%);
+}
+
+/* The report is only there when printing. */
+.print-report {
+  display: none;
+}
+
+@media print {
+  html,
+  body {
+    height: auto;
+    display: block;
+    color: #000;
+    background: #fff;
+  }
+
+  header,
+  .backdrop,
+  .overlay,
+  .compare-bar,
+  .compare-line,
+  .stage > .preview,
+  main > section:not(:has(.print-report)) {
+    display: none !important;
+  }
+
+  main,
+  main > section,
+  .columns,
+  .stage {
+    display: block;
+    position: static;
+    height: auto;
+    overflow: visible;
+    border: 0;
+  }
+
+  .print-report {
+    display: block;
+    font-size: 11pt;
+  }
+
+  .report-page {
+    break-inside: avoid;
+    page-break-after: always;
+  }
+
+  .report-page:last-child {
+    page-break-after: auto;
+  }
+
+  .report-picture {
+    max-height: 22cm;
+  }
+
+  table {
+    width: 100%;
+  }
+
+  th,
+  td {
+    border: 1px solid #999;
+    padding: 0.15rem 0.4rem;
+    text-align: left;
+  }
+}
+
+/* The narrow object list: a label sits above its input. */
+.outliner fieldset label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.125rem 0.375rem;
+}
+
+.outliner fieldset label > span:first-child {
+  flex-basis: 100%;
+}
+
+.outliner fieldset label input {
+  flex: 1;
   min-width: 0;
 }

@@ -421,6 +421,16 @@ Process gaps:
   milestone table (milestones 5, 5b and 6 were replaced). Its section 16 "Way of working"
   is accurate. Updating or retiring it is a to-do.
 
+## 11b. Four tabs (9 Dec 2026, after R3-R5)
+
+The app now has four tabs: **1 Plan design** (outline, walls, doors, windows, background picture),
+**2 Existing floor** (floors laid today, broken-panel tool, live panels), **3 New floor** (planned
+floors, rules form, live planned panels), **4 Summary** (totals, Plan/Today/Compare slider, "Summary
+files..." dialog: JSON download and a printable report via the browser print window). The three drawing tabs are one
+`PlanEditor` with `EditorMode::{Design, Existing, New}` sharing one `EditorState`. The background
+picture is `Project.background` (data URL, shrunk to 2000 px, saved in the JSON; the file version
+stays 4 because the field is optional). Door floor is automatic (see BUGS.md).
+
 ## 12. What to do next
 
 Milestone plan and the reuse rules as built: `docs/milestones.md`. R3a-R3d (existing floors,

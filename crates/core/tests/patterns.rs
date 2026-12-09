@@ -164,6 +164,7 @@ fn the_pattern_kind_is_saved_in_the_project_file() {
     let project = floor_core::Project {
         plan,
         settings: Settings::default(),
+        background: None,
     };
     let loaded = floor_core::Project::from_json(&project.to_json()).unwrap();
     assert_eq!(

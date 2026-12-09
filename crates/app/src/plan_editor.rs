@@ -19,17 +19,31 @@ mod snap;
 mod state;
 mod view;
 
-use floor_core::{OpeningKind, Settings};
+use floor_core::{Background, OpeningKind, Settings};
 use leptos::prelude::*;
 
+use crate::background::BackgroundSection;
 use crate::calculation::number;
+use crate::panels::{Form, RulesForm};
 use crate::zoom_buttons::ZoomButtons;
 use canvas::Canvas;
 use outliner::Outliner;
 use properties::Properties;
-pub use state::EditorState;
-use state::{Tool, ToolInput};
+use state::ToolInput;
+pub use state::{EditorState, Tool};
 pub use view::ViewBox;
+
+/// What the three drawing tabs are for. They share one plan and one undo history,
+/// and differ in the tools, the objects they list and what they draw.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EditorMode {
+    /// Walls, doors, windows and the background image.
+    Design,
+    /// The floor that is laid today, with its broken panels.
+    Existing,
+    /// The floors that are planned, and the rules, with a live picture of the panels.
+    New,
+}
 
 #[component]
 pub fn PlanEditor(
@@ -37,6 +51,14 @@ pub fn PlanEditor(
     view_box: RwSignal<ViewBox>,
     /// The project rules, which decide how existing panels lie.
     settings: Signal<Settings>,
+    /// What this tab is for.
+    mode: EditorMode,
+    /// Whether this tab is the one on screen.
+    visible: Signal<bool>,
+    /// The picture under the plan.
+    background: RwSignal<Option<Background>>,
+    /// The rules form, shown on the tab of the new floor.
+    form: Form,
 ) -> impl IntoView {
     let door_width = RwSignal::new(String::from("900"));
     let window_width = RwSignal::new(String::from("1200"));
@@ -112,19 +134,29 @@ pub fn PlanEditor(
         <div class="workspace">
             <div class="toolbar">
                 {tool_button(Tool::Select, "Select")}
-                {tool_button(Tool::Outline, "Outline")}
-                {tool_button(Tool::Wall, "Inner wall")}
-                {tool_button(Tool::Opening(OpeningKind::Door), "Door")}
-                {tool_button(Tool::Opening(OpeningKind::Window), "Window")}
-                <button
-                    type="button"
-                    class="danger"
-                    aria-pressed=move || (editor.with(|e| e.tool) == Tool::Broken).to_string()
-                    title="Click panels of the existing floor to mark them as broken"
-                    on:click=move |_| editor.update(|e| e.set_tool(Tool::Broken))
-                >
-                    "🗑 Broken panels"
-                </button>
+                {(mode == EditorMode::Design)
+                    .then(|| {
+                        view! {
+                            {tool_button(Tool::Outline, "Outline")}
+                            {tool_button(Tool::Wall, "Inner wall")}
+                            {tool_button(Tool::Opening(OpeningKind::Door), "Door")}
+                            {tool_button(Tool::Opening(OpeningKind::Window), "Window")}
+                        }
+                    })}
+                {(mode == EditorMode::Existing)
+                    .then(|| {
+                        view! {
+                            <button
+                                type="button"
+                                class="danger"
+                                aria-pressed=move || (editor.with(|e| e.tool) == Tool::Broken).to_string()
+                                title="Click panels of the existing floor to mark them as broken"
+                                on:click=move |_| editor.update(|e| e.set_tool(Tool::Broken))
+                            >
+                                "🗑 Broken panels"
+                            </button>
+                        }
+                    })}
                 <span class="gap"></span>
                 <button
                     type="button"
@@ -146,10 +178,12 @@ pub fn PlanEditor(
                 </span>
             </div>
             <aside class="outliner">
-                <Outliner editor />
+                <Outliner editor mode />
+                {(mode == EditorMode::Design).then(|| view! { <BackgroundSection background view_box /> })}
+                {(mode == EditorMode::New).then(|| view! { <RulesForm form /> })}
             </aside>
             <div class="canvas-area">
-                <Canvas editor view_box tool_input settings />
+                <Canvas editor view_box tool_input settings mode visible background />
                 <ZoomButtons zoom=Callback::new(zoom) focus=Callback::new(fit) />
             </div>
             <aside class="properties">
@@ -161,6 +195,7 @@ pub fn PlanEditor(
                     thickness
                     double_window
                     settings
+                    mode
                 />
             </aside>
         </div>

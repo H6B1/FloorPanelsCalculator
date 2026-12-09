@@ -15,12 +15,14 @@
 //! - `zoom_buttons`: plus, minus and focus for the drawings.
 
 mod app;
+mod background;
 mod calculation;
 mod field;
 mod panels;
 mod plan_editor;
 mod preferences;
 mod preview;
+mod report;
 mod settings_dialog;
 mod storage;
 mod units;

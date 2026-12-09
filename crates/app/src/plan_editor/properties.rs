@@ -11,6 +11,7 @@ mod existing;
 mod pattern_kind;
 use pattern_kind::pattern_kind_section;
 
+use super::EditorMode;
 use super::snap::{polar, round_angle};
 use super::state::{EditorState, Item, Tool};
 use crate::calculation::{number, number_list, trimmed, whole_number};
@@ -167,6 +168,7 @@ pub fn Properties(
     thickness: RwSignal<String>,
     double_window: RwSignal<bool>,
     settings: Signal<Settings>,
+    mode: EditorMode,
 ) -> impl IntoView {
     // Rebuilt when the tool, the selection or the plan changes.
     let units = prefs().units;
@@ -221,7 +223,7 @@ pub fn Properties(
                 Some(Item::Opening(opening)) => {
                     opening_properties(editor, &plan, opening).into_any()
                 }
-                Some(Item::Region(region)) => region_properties(editor, &plan, region).into_any(),
+                Some(Item::Region(region)) => region_properties(editor, &plan, region, mode).into_any(),
                 Some(Item::Floor(floor)) => {
                     floor_properties(editor, &plan, floor, settings).into_any()
                 }
@@ -685,7 +687,12 @@ fn opening_properties(editor: RwSignal<EditorState>, plan: &Plan, index: usize) 
 }
 
 /// A region enclosed by walls, with the floor that covers it.
-fn region_properties(editor: RwSignal<EditorState>, plan: &Plan, index: usize) -> impl IntoView {
+fn region_properties(
+    editor: RwSignal<EditorState>,
+    plan: &Plan,
+    index: usize,
+    mode: EditorMode,
+) -> impl IntoView {
     let found = regions(plan);
     let Some(region) = found.get(index) else {
         return ().into_any();
@@ -772,26 +779,37 @@ fn region_properties(editor: RwSignal<EditorState>, plan: &Plan, index: usize) -
         <fieldset>
             <legend>{format!("Region {}", index + 1)}</legend>
             <p>{format!("Area {:.2} m².", region.area_mm2 / 1e6)}</p>
-            <label>
-                <span>"Floor"</span>
-                {swatch(shown)}
-                <select on:change=choose>
-                    <option value="" prop:selected=chosen.is_none()>"No floor"</option>
-                    {options}
-                    <option value="new">"New floor…"</option>
-                </select>
-            </label>
-            <label>
-                <span>"Laid today"</span>
-                <select on:change=choose_old>
-                    <option value="" prop:selected=old.is_none()>"Nothing"</option>
-                    {old_options}
-                    <option value="new">"New existing floor…"</option>
-                </select>
-            </label>
+            {(mode == EditorMode::New)
+                .then(|| {
+                    view! {
+                        <label>
+                            <span>"Floor"</span>
+                            {swatch(shown)}
+                            <select on:change=choose>
+                                <option value="" prop:selected=chosen.is_none()>"No floor"</option>
+                                {options}
+                                <option value="new">"New floor…"</option>
+                            </select>
+                        </label>
+                    }
+                })}
+            {(mode == EditorMode::Existing)
+                .then(|| {
+                    view! {
+                        <label>
+                            <span>"Laid today"</span>
+                            <select on:change=choose_old>
+                                <option value="" prop:selected=old.is_none()>"Nothing"</option>
+                                {old_options}
+                                <option value="new">"New existing floor…"</option>
+                            </select>
+                        </label>
+                    }
+                })}
             <small>
-                "A region is an area closed in by walls. A floor can cover several regions; "
-                "tick the floor sides of a door to let it continue through the door."
+                "A region is an area closed in by walls. Floor under a door is added "
+                "automatically: one floor on both sides runs through, two different floors "
+                "meet in the middle of the wall."
             </small>
         </fieldset>
     }

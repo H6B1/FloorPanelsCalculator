@@ -8,7 +8,7 @@ use leptos::web_sys::HtmlInputElement;
 
 use crate::calculation::FormValues;
 use crate::panels::{Form, Panels};
-use crate::plan_editor::{EditorState, PlanEditor, ViewBox};
+use crate::plan_editor::{EditorMode, EditorState, PlanEditor, Tool, ViewBox};
 use crate::preferences::Prefs;
 use crate::settings_dialog::SettingsDialog;
 use crate::storage::{self, Stored};
@@ -16,8 +16,14 @@ use crate::storage::{self, Stored};
 /// The screens that can be chosen at the top.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Screen {
+    /// Walls, doors, windows and the background picture.
     Plan,
-    Panels,
+    /// The floor that is laid today.
+    Existing,
+    /// The planned floors and the rules.
+    New,
+    /// Results, comparison and files.
+    Summary,
 }
 
 /// Shows a yes/no question. Anything but "yes" counts as "no".
@@ -52,6 +58,7 @@ pub fn App() -> impl IntoView {
     notice.set(problem);
 
     let form = Form::new(FormValues::from_settings(&start.settings));
+    let background = RwSignal::new(start.background.clone());
     let editor = RwSignal::new(EditorState::with_plan(start.plan));
     let view_box = RwSignal::new(ViewBox::fit(
         &editor.with_untracked(EditorState::snap_points),
@@ -64,6 +71,7 @@ pub fn App() -> impl IntoView {
     let start_settings = start.settings;
     let project = Memo::new(move |previous: Option<&Project>| Project {
         plan: plan.get(),
+        background: background.get(),
         settings: form.values().to_settings().unwrap_or_else(|_| {
             previous.map_or_else(|| start_settings.clone(), |p| p.settings.clone())
         }),
@@ -81,6 +89,7 @@ pub fn App() -> impl IntoView {
     // Replaces everything with another project.
     let show_project = move |new: Project| {
         form.set(FormValues::from_settings(&new.settings));
+        background.set(new.background);
         editor.update(|e| e.replace_plan(new.plan));
         let points = editor.with_untracked(EditorState::snap_points);
         let aspect = view_box.with_untracked(|v| v.aspect);
@@ -129,12 +138,28 @@ pub fn App() -> impl IntoView {
         }
     };
 
+    let rules = Signal::derive(move || project.with(|p| p.settings.clone()));
+    // Another tab has other tools and lists, so what was being done is put away.
+    Effect::new(move |previous: Option<Screen>| {
+        let now = screen.get();
+        if previous.is_some_and(|before| before != now) {
+            editor.update(|e| {
+                e.cancel_draft();
+                e.set_tool(Tool::Select);
+                e.select(None);
+            });
+        }
+        now
+    });
+
     view! {
         <header>
             <h1>"Floor Panels Calculator"</h1>
             <div class="toolbar">
-                {tab(Screen::Plan, "1. Floor plan")}
-                {tab(Screen::Panels, "2. Panels and price")}
+                {tab(Screen::Plan, "1. Plan design")}
+                {tab(Screen::Existing, "2. Existing floor")}
+                {tab(Screen::New, "3. New floor")}
+                {tab(Screen::Summary, "4. Summary")}
                 <span class="spacer"></span>
                 <button type="button" on:click=new_project>"New project"</button>
                 <label class="file">
@@ -159,11 +184,33 @@ pub fn App() -> impl IntoView {
         // Both screens stay on the page and one is hidden, so that nothing
         // typed or drawn is lost when switching.
         <main>
-            <section hidden=move || screen.get() != Screen::Plan>
-                <PlanEditor editor view_box settings=Signal::derive(move || project.with(|p| p.settings.clone())) />
-            </section>
-            <section hidden=move || screen.get() != Screen::Panels>
-                <Panels form plan visible=Signal::derive(move || screen.get() == Screen::Panels) />
+            {[
+                (Screen::Plan, EditorMode::Design),
+                (Screen::Existing, EditorMode::Existing),
+                (Screen::New, EditorMode::New),
+            ]
+                .map(|(this, mode)| {
+                    view! {
+                        <section hidden=move || screen.get() != this>
+                            <PlanEditor
+                                editor
+                                view_box
+                                settings=rules
+                                mode
+                                visible=Signal::derive(move || screen.get() == this)
+                                background
+                                form
+                            />
+                        </section>
+                    }
+                })}
+            <section hidden=move || screen.get() != Screen::Summary>
+                <Panels
+                    form
+                    plan
+                    project
+                    visible=Signal::derive(move || screen.get() == Screen::Summary)
+                />
             </section>
         </main>
     }

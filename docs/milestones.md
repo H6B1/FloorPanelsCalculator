@@ -23,6 +23,7 @@ Current plan, written on 2 December 2026. It replaces the milestone table in
 | R4a | Custom pattern: unit plus two repeat vectors, editor with snapping, overlap and gap check | done |
 | R4b | Herringbone and chevron (counted without reuse) | done |
 | R5 | Best and recommended start position search ("Find best start" in floor properties), cut list on the results screen | done |
+| R7 | Four tabs: plan design, existing floor, new floor, summary. Background picture (saved in the project), live panel preview per tab, before/after slider, JSON download and printable report (PDF through the browser's print window) | done |
 | R6 | GitHub repository, CI and Pages run once, polish pass | planned |
 | Later | Login and server, mobile | later |
 

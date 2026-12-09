@@ -1,8 +1,8 @@
 //! Saving and loading projects, and errors of the whole calculation.
 
 use floor_core::{
-    EstimateError, Floor, InnerWall, Opening, OpeningKind, Plan, Point, Price, PriceUnit, Product,
-    Project, ProjectError, Settings, WallRef, estimate,
+    Background, EstimateError, Floor, InnerWall, Opening, OpeningKind, Plan, Point, Price,
+    PriceUnit, Product, Project, ProjectError, Settings, WallRef, estimate,
 };
 
 /// A 4 x 3 m outline with a wall down the middle, a door in the top wall, and one
@@ -45,6 +45,7 @@ fn project() -> Project {
             wall_gap_mm: 7.5,
             ..Settings::default()
         },
+        background: None,
     }
 }
 
@@ -172,4 +173,57 @@ fn an_inner_wall_outside_the_outline_in_a_file_is_refused() {
         ),
         "{file}"
     );
+}
+
+fn picture() -> Background {
+    Background {
+        image: String::from("data:image/png;base64,AAAA"),
+        x_mm: -500.0,
+        y_mm: 250.0,
+        width_mm: 12_000.0,
+        aspect: 0.75,
+        opacity: 0.4,
+    }
+}
+
+#[test]
+fn a_background_picture_is_saved_with_the_project() {
+    let with_picture = Project {
+        background: Some(picture()),
+        ..project()
+    };
+
+    let loaded = Project::from_json(&with_picture.to_json()).unwrap();
+
+    assert_eq!(loaded, with_picture);
+    assert_eq!(loaded.background.unwrap().height_mm(), 9_000.0);
+}
+
+#[test]
+fn a_project_without_a_picture_does_not_mention_one() {
+    assert!(!project().to_json().contains("background"));
+}
+
+#[test]
+fn a_background_that_is_not_a_picture_or_has_bad_numbers_is_refused() {
+    for bad in [
+        Background {
+            opacity: 1.5,
+            ..picture()
+        },
+        Background {
+            width_mm: 0.0,
+            ..picture()
+        },
+        Background {
+            image: String::from("https://example.com/x.png"),
+            ..picture()
+        },
+    ] {
+        let file = Project {
+            background: Some(bad),
+            ..project()
+        };
+        assert!(Project::from_json(&file.to_json()).is_err());
+    }
 }
