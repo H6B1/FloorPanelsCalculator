@@ -46,12 +46,7 @@ fn group_title(open: RwSignal<bool>, title: &'static str, count: usize) -> impl 
 }
 
 #[component]
-pub fn Outliner(
-    editor: RwSignal<EditorState>,
-    mode: EditorMode,
-    /// Whether the old panels are outlined on the plan of the new floor.
-    show_existing: RwSignal<bool>,
-) -> impl IntoView {
+pub fn Outliner(editor: RwSignal<EditorState>, mode: EditorMode) -> impl IntoView {
     // Rebuilt when the plan or the selection changes.
     let shown =
         Memo::new(move |_| editor.with(|e| (e.plan.clone(), e.selection, e.background.is_some())));
@@ -255,14 +250,6 @@ pub fn Outliner(
                                         {group_title(overview_open, "Existing floors (read only)", existing_count)}
                                         <div class="group" hidden=move || !overview_open.get()>
                                             {overview}
-                                            <label class="choice">
-                                                <input
-                                                    type="checkbox"
-                                                    prop:checked=move || show_existing.get()
-                                                    on:change=move |event| show_existing.set(event_target_checked(&event))
-                                                />
-                                                <span>"Outline them on the plan"</span>
-                                            </label>
                                         </div>
                                     }
                                 })}

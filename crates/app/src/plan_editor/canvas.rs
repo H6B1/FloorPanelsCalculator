@@ -31,8 +31,6 @@ pub fn Canvas(
     settings: Signal<Settings>,
     /// What the tab is for: it decides what is drawn on the plan.
     mode: EditorMode,
-    /// On the new floor tab: draw the old panels as an outline over the new ones.
-    show_existing: RwSignal<bool>,
     /// Whether the tab is on screen. Hidden drawings cannot be measured.
     visible: Signal<bool>,
 ) -> impl IntoView {
@@ -244,11 +242,11 @@ pub fn Canvas(
                 let rules = settings.get();
                 (mode == EditorMode::New).then(|| editor.with(|e| draw_planned(e, &rules)))
             }}
-            // Read only: what is laid today, outlined over the new panels.
+            // Read only: the old floor that the selected new floor follows, outlined
+            // over the new panels, so it is clear what is being aligned to.
             {move || {
                 let rules = settings.get();
-                (mode == EditorMode::New && show_existing.get())
-                    .then(|| editor.with(|e| draw_existing(e, &rules, mode)))
+                (mode == EditorMode::New).then(|| editor.with(|e| draw_followed(e, &rules)))
             }}
             {move || {
                 let view = view_box.get();
@@ -496,8 +494,7 @@ fn draw_existing(
     settings: &Settings,
     mode: EditorMode,
 ) -> Option<impl IntoView + use<>> {
-    let ghost = mode == EditorMode::New;
-    let looking = ghost || mode == EditorMode::Existing || editor.tool == Tool::Broken;
+    let looking = mode == EditorMode::Existing || editor.tool == Tool::Broken;
     if !looking {
         return None;
     }
@@ -514,12 +511,7 @@ fn draw_existing(
                     let broken = layout.broken.iter().any(|b| {
                         b.lattice_row == panel.lattice_row && b.column == panel.column
                     });
-                    let class = match (broken, ghost) {
-                        (true, true) => "old-panel broken ghost",
-                        (false, true) => "old-panel ghost",
-                        (true, false) => "old-panel broken",
-                        (false, false) => "old-panel",
-                    };
+                    let class = if broken { "old-panel broken" } else { "old-panel" };
                     let pieces = panel
                         .pieces
                         .iter()
@@ -542,6 +534,44 @@ fn draw_existing(
         })
         .collect_view();
     Some(floors)
+}
+
+/// On the new floor tab: the existing floor that the selected floor follows, as a
+/// dashed outline. Nothing if no floor is selected or it does not follow one.
+fn draw_followed(editor: &EditorState, settings: &Settings) -> Option<impl IntoView + use<>> {
+    let Some(Item::Floor(mut floor)) = editor.selection else {
+        return None;
+    };
+    // A floor that continues another one follows what that one follows.
+    let floors = editor.plan.floors();
+    let mut steps = 0;
+    let old = loop {
+        match floors.get(floor)?.alignment {
+            Alignment::Continue(other) if steps < floors.len() => {
+                floor = other;
+                steps += 1;
+            }
+            Alignment::Existing(old) => break old,
+            _ => return None,
+        }
+    };
+    let found = regions(&editor.plan);
+    let layouts = lay_existing(editor.plan.existing(), &found, settings).ok()?;
+    let drawn = layouts
+        .into_iter()
+        .filter(|layout| layout.floor == old)
+        .map(|layout| {
+            let panels = layout
+                .layout
+                .panels
+                .iter()
+                .flat_map(|panel| &panel.pieces)
+                .map(|piece| view! { <polygon class="old-panel ghost" points=point_list(&piece.outline) /> })
+                .collect_view();
+            view! { <g transform=floor_transform(layout.direction_deg, layout.mirror)>{panels}</g> }
+        })
+        .collect_view();
+    Some(drawn)
 }
 
 /// The planned panels, live, on the "New floor" tab: new ones brown, panels that
