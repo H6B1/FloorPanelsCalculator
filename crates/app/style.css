@@ -208,12 +208,14 @@ main > section {
   color: white;
 }
 
-/* In the results, the buttons sit in the same corner of the overlay. */
+/* In the results, the buttons sit in the bottom right corner of the overlay, at
+   the right edge however wide the cards above them are. */
 .overlay .zoom-buttons {
   position: static;
   grid-column: 3;
   grid-row: 3;
   align-self: end;
+  justify-self: end;
 }
 
 /* The results screen: the form and the results scroll separately. */
