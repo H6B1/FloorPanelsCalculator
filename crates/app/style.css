@@ -1329,3 +1329,24 @@ td {
   opacity: 0.35;
   text-decoration: line-through;
 }
+
+/* Read-only facts, one per line: the label on the left, the value on the right. */
+.detail {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.0625rem 0;
+}
+
+.detail span {
+  opacity: 0.75;
+}
+
+.detail strong {
+  font-weight: 500;
+  text-align: right;
+}
+
+fieldset.followed {
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}

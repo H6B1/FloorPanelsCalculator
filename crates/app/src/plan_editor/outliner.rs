@@ -95,7 +95,6 @@ pub fn Outliner(editor: RwSignal<EditorState>, mode: EditorMode) -> impl IntoVie
     let floors_open = RwSignal::new(true);
     let existing_open = RwSignal::new(true);
     let picture_open = RwSignal::new(true);
-    let overview_open = RwSignal::new(true);
 
     view! {
         <h2>"Objects"</h2>
@@ -209,24 +208,6 @@ pub fn Outliner(editor: RwSignal<EditorState>, mode: EditorMode) -> impl IntoVie
                 })
                 .collect_view();
             let existing_count = plan.existing().len();
-            // A summary of each existing floor that cannot be clicked or changed.
-            let overview = plan
-                .existing()
-                .iter()
-                .map(|floor| {
-                    let product = floor.product;
-                    let text = format!(
-                        "{} · {} × {} mm · {} region(s) · {} broken",
-                        floor.name,
-                        product.length_mm,
-                        product.width_mm,
-                        floor.regions.len(),
-                        floor.broken.len(),
-                    );
-                    view! { <p class="readonly-row">{text}</p> }
-                })
-                .collect_view();
-
             // A group's rows are only there while it is open.
             let group = |open: RwSignal<bool>, rows: AnyView| {
                 view! { <div class="group" hidden=move || !open.get()>{rows}</div> }
@@ -279,15 +260,6 @@ pub fn Outliner(editor: RwSignal<EditorState>, mode: EditorMode) -> impl IntoVie
                                 }
                                     .into_any(),
                             )}
-                            {(existing_count > 0)
-                                .then(|| {
-                                    view! {
-                                        {group_title(overview_open, "Existing floors (read only)", existing_count)}
-                                        <div class="group" hidden=move || !overview_open.get()>
-                                            {overview}
-                                        </div>
-                                    }
-                                })}
                             {(existing_count == 0)
                                 .then(|| view! {
                                     <p class="hint">

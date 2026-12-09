@@ -1119,9 +1119,84 @@ fn floor_properties(
 
     // Panels, pattern and start corner come from another floor.
     let adopts = continues.is_some() || follows_existing.is_some();
-    let existing_name = follows_existing
+    // What the floor being followed looks like, so the choice in the dropdown can be
+    // checked at a glance. Read only: it is changed on the existing floor tab.
+    let units = prefs().units.get_untracked();
+    let existing_details = follows_existing
         .and_then(|old| plan.existing().get(old))
-        .map(|old| old.name.clone());
+        .map(|old| {
+            let pattern = &old.pattern;
+            let kind = match pattern.kind {
+                floor_core::PatternKind::Straight => "Straight rows",
+                floor_core::PatternKind::Herringbone => "Herringbone",
+                floor_core::PatternKind::Chevron { .. } => "Chevron",
+                floor_core::PatternKind::Custom(_) => "Custom pattern",
+            };
+            let offsets: Vec<String> = pattern
+                .row_offsets_mm
+                .iter()
+                .map(|offset| units.field(*offset))
+                .collect();
+            let mode = match pattern.offset_mode {
+                OffsetMode::FromPreviousRow => "from the previous row",
+                OffsetMode::FromFirstRow => "from the first row",
+            };
+            let rows = [
+                ("Name", old.name.clone()),
+                (
+                    "Panels",
+                    format!(
+                        "{} × {}, {} per pack",
+                        units.field(old.product.length_mm),
+                        units.short(old.product.width_mm),
+                        old.product.panels_per_pack
+                    ),
+                ),
+                ("Pattern", kind.to_string()),
+                (
+                    "Row offsets",
+                    format!("{} {} ({mode})", offsets.join(", "), units.label()),
+                ),
+                (
+                    "Row direction",
+                    format!("{}°", trimmed(pattern.row_direction_deg)),
+                ),
+                (
+                    "Start corner",
+                    corner_label(pattern.start_corner).to_string(),
+                ),
+                (
+                    "Shift",
+                    format!(
+                        "{} / {} {}",
+                        units.field(old.shift.x),
+                        units.field(old.shift.y),
+                        units.label()
+                    ),
+                ),
+                ("Regions", old.regions.len().to_string()),
+                ("Broken panels", old.broken.len().to_string()),
+            ]
+            .map(|(label, value)| {
+                view! {
+                    <div class="detail">
+                        <span>{label}</span>
+                        <strong>{value}</strong>
+                    </div>
+                }
+            });
+            view! {
+                <fieldset class="followed">
+                    <legend>"Existing floor it follows"</legend>
+                    {rows}
+                    <small>
+                        "Read only. This floor is laid on its grid with its panels, pattern and "
+                        "start corner, so its panels can stay. Change them on the existing "
+                        "floor tab."
+                    </small>
+                </fieldset>
+            }
+        });
     let straight_rows = floor.pattern.kind == floor_core::PatternKind::Straight;
     let group = |name: &str| format!("{name}-{index}");
     view! {
@@ -1231,15 +1306,6 @@ fn floor_properties(
         </fieldset>
         })}
         })}
-        {existing_name.map(|name| view! {
-            <fieldset>
-                <legend>"Panels and pattern"</legend>
-                <p>
-                    "Laid on the grid of " {name}
-                    " with its panels, pattern and start corner, so its panels can stay. Change them there."
-                </p>
-            </fieldset>
-        })}
         {continues.map(|other| view! {
             <fieldset>
                 <legend>"Panels and pattern"</legend>
@@ -1269,6 +1335,7 @@ fn floor_properties(
             {(!adopts).then(|| best_start_section(editor, plan.clone(), index, settings))}
             <div class="buttons">{action(editor, "Delete floor", EditorState::delete_selected)}</div>
         </fieldset>
+        {existing_details}
     }
     .into_any()
 }
@@ -1375,6 +1442,16 @@ fn value_input_whole(editor: RwSignal<EditorState>, index: usize, value: u32) ->
 }
 
 /// The value stored in the start corner list.
+/// A start corner for people.
+fn corner_label(corner: StartCorner) -> &'static str {
+    match corner {
+        StartCorner::TopLeft => "Top left",
+        StartCorner::TopRight => "Top right",
+        StartCorner::BottomLeft => "Bottom left",
+        StartCorner::BottomRight => "Bottom right",
+    }
+}
+
 fn corner_text(corner: StartCorner) -> &'static str {
     match corner {
         StartCorner::TopLeft => "top-left",
