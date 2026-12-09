@@ -5,6 +5,9 @@ planks with locking edges) a floor needs: panels, cuts, spare panels, packs and 
 It can also reuse the panels that are already laid, and shows the result **with and
 without** reuse. Everything runs in the browser; there is no server and no login.
 
+**Try it:** <https://h6b1.github.io/FloorPanelsCalculator/> (nothing to install; your
+projects stay in your browser, so use Project → Save to move them between browsers).
+
 Written in Rust (Leptos, compiled to WebAssembly). All maths lives in a separate crate
 without any user interface, so it can be tested natively and rewritten in another
 language later.
@@ -77,8 +80,9 @@ cargo test --locked
 (cd crates/app && trunk build --release)
 ```
 
-The `Deploy` workflow publishes the app to GitHub Pages on each push to the main branch.
-Enable it once: **Settings → Pages → Source: GitHub Actions**.
+The `Deploy` workflow runs the tests and publishes the app to GitHub Pages on each push
+to `main` or `master` (so after each merged pull request). Enable it once:
+**Settings → Pages → Source: GitHub Actions**.
 
 ## Project files
 
@@ -128,7 +132,6 @@ No known calculation bugs. Open items, roughly in order:
   another tab; deleting an existing floor also frees the floors that followed it, and
   undoing the delete does not re-attach them.
 - Touch and small screens are only partly supported.
-- CI and the Pages deployment have not run yet (the repository is new).
 
 ## Licence
 
