@@ -162,6 +162,9 @@ pub struct EditorState {
     pub message: Option<String>,
     /// The picture under the plan. It has no undo.
     pub background: Option<Background>,
+    /// Doors and windows (by number) that are hidden on the plan design tab. This
+    /// only changes what is drawn; the calculation still counts them.
+    pub hidden_openings: std::collections::BTreeSet<usize>,
     /// Whether walls, corners, doors, windows and the picture can be picked up and
     /// deleted. Only the plan design tab allows it; the other tabs only select
     /// regions and floors.
@@ -182,6 +185,7 @@ impl Default for EditorState {
             selection: None,
             message: None,
             background: None,
+            hidden_openings: std::collections::BTreeSet::new(),
             geometry_editable: true,
             past: Vec::new(),
             future: Vec::new(),
@@ -236,6 +240,10 @@ impl EditorState {
         let before = self.plan.clone();
         match change(&mut self.plan) {
             Ok(()) => {
+                if self.plan.openings().len() != before.openings().len() {
+                    // Numbers shifted, so what was hidden is shown again.
+                    self.hidden_openings.clear();
+                }
                 if self.plan != before {
                     self.past.push(before);
                     self.future.clear();
@@ -571,6 +579,9 @@ impl EditorState {
             let Some(wall) = self.plan.wall(opening.host) else {
                 continue;
             };
+            if self.hidden_openings.contains(&index) {
+                continue;
+            }
             let from = wall.point_at(opening.offset_mm);
             let to = wall.point_at(opening.offset_mm + opening.width_mm);
             if distance_to_segment(point, from, to) <= tolerance {
@@ -591,6 +602,16 @@ impl EditorState {
         let picked = self.selection == Some(Item::Background)
             || !regions(&self.plan).iter().any(|r| r.contains(point));
         (picked && picture::contains(picture, point)).then_some(Handle::Picture)
+    }
+
+    /// Shows or hides a door or window on the plan design tab.
+    pub fn toggle_opening_hidden(&mut self, index: usize) {
+        if !self.hidden_openings.remove(&index) {
+            self.hidden_openings.insert(index);
+        }
+        if self.selection == Some(Item::Opening(index)) {
+            self.selection = None;
+        }
     }
 
     /// The thing being dragged right now.

@@ -30,6 +30,33 @@ fn row(
     }
 }
 
+/// A row with an eye next to it that shows or hides the object on the plan.
+fn row_with_eye(
+    editor: RwSignal<EditorState>,
+    item: Item,
+    text: String,
+    selected: Option<Item>,
+    visible: bool,
+    toggle: impl Fn(&mut EditorState) + 'static,
+) -> impl IntoView {
+    view! {
+        <div class="row-line">
+            {row(editor, item, text, selected, None)}
+            <button
+                type="button"
+                class="eye"
+                class:off=!visible
+                aria-pressed=visible.to_string()
+                aria-label=if visible { "Hide" } else { "Show" }
+                title=if visible { "Hide on the plan" } else { "Show on the plan" }
+                on:click=move |_| editor.update(|e| toggle(e))
+            >
+                "👁"
+            </button>
+        </div>
+    }
+}
+
 /// The title of a group. Clicking it folds the group away or brings it back.
 fn group_title(open: RwSignal<bool>, title: &'static str, count: usize) -> impl IntoView {
     view! {
@@ -48,8 +75,17 @@ fn group_title(open: RwSignal<bool>, title: &'static str, count: usize) -> impl 
 #[component]
 pub fn Outliner(editor: RwSignal<EditorState>, mode: EditorMode) -> impl IntoView {
     // Rebuilt when the plan or the selection changes.
-    let shown =
-        Memo::new(move |_| editor.with(|e| (e.plan.clone(), e.selection, e.background.is_some())));
+    // Visibility is part of the value, so the list is rebuilt when an eye is clicked.
+    let shown = Memo::new(move |_| {
+        editor.with(|e| {
+            (
+                e.plan.clone(),
+                e.selection,
+                e.background.as_ref().map(|b| b.visible),
+                e.hidden_openings.clone(),
+            )
+        })
+    });
     // Which groups are open. Kept here, so folding survives the rebuilds above.
     let outline_open = RwSignal::new(true);
     let walls_open = RwSignal::new(true);
@@ -64,34 +100,25 @@ pub fn Outliner(editor: RwSignal<EditorState>, mode: EditorMode) -> impl IntoVie
     view! {
         <h2>"Objects"</h2>
         {move || {
-            let (plan, selected, has_picture) = shown.get();
+            let (plan, selected, picture_visible, hidden) = shown.get();
+            let has_picture = picture_visible.is_some();
             let picture = (mode == EditorMode::Design && has_picture)
                 .then(|| {
                     view! {
                         {group_title(picture_open, "Picture", 1)}
                         <div class="group" hidden=move || !picture_open.get()>
-                            {row(editor, Item::Background, String::from("Background picture"), selected, None)}
-                            <button
-                                type="button"
-                                class="eye"
-                                title="Show or hide the picture"
-                                on:click=move |_| {
-                                    editor
-                                        .update(|e| {
-                                            if let Some(b) = &mut e.background {
-                                                b.visible = !b.visible;
-                                            }
-                                        })
-                                }
-                            >
-                                {move || {
-                                    if editor.with(|e| e.background.as_ref().is_some_and(|b| b.visible)) {
-                                        "👁 Shown"
-                                    } else {
-                                        "Hidden"
+                            {row_with_eye(
+                                editor,
+                                Item::Background,
+                                String::from("Background picture"),
+                                selected,
+                                picture_visible == Some(true),
+                                |e| {
+                                    if let Some(b) = &mut e.background {
+                                        b.visible = !b.visible;
                                     }
-                                }}
-                            </button>
+                                },
+                            )}
                         </div>
                     }
                 });
@@ -124,7 +151,15 @@ pub fn Outliner(editor: RwSignal<EditorState>, mode: EditorMode) -> impl IntoVie
                     .filter(|(_, o)| o.kind == kind)
                     .map(|(index, _)| {
                         let text = format!("{title} {}", index + 1);
-                        row(editor, Item::Opening(index), text, selected, None)
+                        let visible = !hidden.contains(&index);
+                        row_with_eye(
+                            editor,
+                            Item::Opening(index),
+                            text,
+                            selected,
+                            visible,
+                            move |e| e.toggle_opening_hidden(index),
+                        )
                     })
                     .collect_view()
             };

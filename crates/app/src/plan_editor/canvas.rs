@@ -383,6 +383,9 @@ fn draw_plan(
         .iter()
         .enumerate()
         .filter_map(|(index, opening)| {
+            if mode == EditorMode::Design && editor.hidden_openings.contains(&index) {
+                return None;
+            }
             let wall = plan.wall(opening.host)?;
             let from = wall.point_at(opening.offset_mm);
             let to = wall.point_at(opening.offset_mm + opening.width_mm);

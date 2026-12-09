@@ -17,3 +17,5 @@ other end instead.
 - cuts list is very long maybe it should be presented differently
 - implemnt nice UI
 - add dropdown in top right corner - i think there should be reporitng bugs, contacts, setting and so on
+- keyboard shortcuts for easier handling, e.g. 1, 2, 3, 4 for the tabs. They must be ignored while a value is typed in an input, select or text area (the editor already does this for Escape and Delete), and not fire with Ctrl/Alt/Meta held. Ideas: tools (V select, O outline, W wall, D door, N window), Z/Shift+Z undo/redo, F focus the picture, a help list of the shortcuts.
+- eyes (show/hide) exist for the picture, doors and windows; decide later whether floors, regions, inner walls and existing floors get them too (hiding a floor could be confusing because it still counts in the calculation).

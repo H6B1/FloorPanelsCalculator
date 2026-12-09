@@ -928,3 +928,38 @@ fn regions_can_still_be_selected_on_the_other_tabs() {
 
     assert!(matches!(editor.selection, Some(Item::Region(_))));
 }
+
+// ----- hiding doors and windows -----
+
+fn with_door() -> EditorState {
+    let mut editor = with_outline();
+    editor.set_tool(Tool::Opening(OpeningKind::Door));
+    click(&mut editor, 2000.0, 0.0);
+    editor.tool = Tool::Select;
+    editor.selection = None;
+    editor
+}
+
+#[test]
+fn a_hidden_door_cannot_be_picked_up_and_is_shown_again_by_the_same_toggle() {
+    let mut editor = with_door();
+    editor.toggle_opening_hidden(0);
+    editor.begin_drag(Point::new(2000.0, 0.0), 50.0);
+    // The wall under the door is picked instead of the door.
+    assert!(!matches!(editor.selection, Some(Item::Opening(_))));
+
+    editor.toggle_opening_hidden(0);
+    editor.begin_drag(Point::new(2000.0, 0.0), 50.0);
+    assert_eq!(editor.selection, Some(Item::Opening(0)));
+}
+
+#[test]
+fn hidden_marks_are_forgotten_when_the_numbering_changes() {
+    let mut editor = with_door();
+    editor.toggle_opening_hidden(0);
+
+    editor.selection = Some(Item::Opening(0));
+    editor.delete_selected();
+
+    assert!(editor.hidden_openings.is_empty());
+}
