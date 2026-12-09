@@ -161,3 +161,18 @@ fn removing_an_existing_floor_frees_the_floors_that_followed_it() {
     plan.remove_existing(0).unwrap();
     assert_eq!(plan.floors()[0].alignment, Alignment::Own);
 }
+
+#[test]
+fn the_use_totals_split_panels_and_area_into_stay_reused_and_new() {
+    let result = estimate(&merged(), &Settings::default()).unwrap();
+    let reuse = result.reuse.clone().unwrap();
+    let totals = result.use_totals();
+
+    assert_eq!(totals.kept.panels, reuse.kept);
+    assert_eq!(totals.reused.panels, reuse.reused);
+    assert_eq!(totals.new.panels, reuse.to_buy);
+    // Together they cover the whole floor.
+    let area = totals.kept.area_m2 + totals.reused.area_m2 + totals.new.area_m2;
+    assert!((area - result.floor_area_m2).abs() < 1e-6, "{area}");
+    assert!(totals.kept.area_m2 > 0.0);
+}

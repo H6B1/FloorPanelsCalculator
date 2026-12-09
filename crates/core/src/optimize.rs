@@ -104,33 +104,112 @@ pub struct CutItem {
     pub count: usize,
 }
 
+/// One cut piece: which panel of which floor it is cut from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CutPanel {
+    /// Number of the floor in [`Estimate::floors`].
+    pub floor: usize,
+    /// Number of the panel in that floor's layout.
+    pub panel: usize,
+}
+
+/// The pieces of one size, and where they are.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CutGroup {
+    /// The size and how many.
+    pub item: CutItem,
+    /// The panels they are cut from, one entry per piece.
+    pub panels: Vec<CutPanel>,
+}
+
+/// Panels and area of one kind of panel (see [`UseTotals`]).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct UseShare {
+    /// Number of panels.
+    pub panels: usize,
+    /// Floor area they cover, in square metres.
+    pub area_m2: f64,
+}
+
+/// How much of the floor stays, is reused and is new.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct UseTotals {
+    /// Panels that stay where they are.
+    pub kept: UseShare,
+    /// Panels taken from lifted panels and offcuts.
+    pub reused: UseShare,
+    /// Panels that have to be bought.
+    pub new: UseShare,
+}
+
 impl Estimate {
+    /// Panels and floor area that stay, are reused and are new, over all floors.
+    pub fn use_totals(&self) -> UseTotals {
+        let mut totals = UseTotals::default();
+        for floor in &self.floors {
+            for (panel, used) in floor.layout.panels.iter().zip(&floor.uses) {
+                let share = match used {
+                    crate::reuse::PanelUse::Kept => &mut totals.kept,
+                    crate::reuse::PanelUse::Reused => &mut totals.reused,
+                    crate::reuse::PanelUse::Buy => &mut totals.new,
+                };
+                share.panels += 1;
+                share.area_m2 += panel.pieces.iter().map(|p| p.area_mm2).sum::<f64>() / 1e6;
+            }
+        }
+        totals
+    }
+
     /// The pieces that have to be cut, grouped by size, largest first, for floors
-    /// with straight rows. Counts all cut panels of the layout, whether or not they
-    /// come from reused panels.
-    pub fn cut_list(&self) -> Vec<CutItem> {
-        let mut items: Vec<CutItem> = Vec::new();
+    /// with straight rows, with the panels they come from. Counts all cut panels of
+    /// the layout, whether or not they come from reused panels.
+    pub fn cut_groups(&self) -> Vec<CutGroup> {
+        let mut groups: Vec<CutGroup> = Vec::new();
         // Only rows give pieces with a plain length and width.
-        for floor in self.floors.iter().filter(|floor| floor.straight) {
-            for panel in floor.layout.panels.iter().filter(|p| p.is_cut()) {
+        for (floor_number, floor) in self.floors.iter().enumerate() {
+            if !floor.straight {
+                continue;
+            }
+            for (panel_number, panel) in floor.layout.panels.iter().enumerate() {
+                if !panel.is_cut() {
+                    continue;
+                }
                 for piece in &panel.pieces {
                     let length_mm = piece.bounds.length.round();
                     let width_mm = piece.bounds.width.round();
-                    match items
+                    let origin = CutPanel {
+                        floor: floor_number,
+                        panel: panel_number,
+                    };
+                    match groups
                         .iter_mut()
-                        .find(|i| i.length_mm == length_mm && i.width_mm == width_mm)
+                        .find(|g| g.item.length_mm == length_mm && g.item.width_mm == width_mm)
                     {
-                        Some(item) => item.count += 1,
-                        None => items.push(CutItem {
-                            length_mm,
-                            width_mm,
-                            count: 1,
+                        Some(group) => {
+                            group.item.count += 1;
+                            group.panels.push(origin);
+                        }
+                        None => groups.push(CutGroup {
+                            item: CutItem {
+                                length_mm,
+                                width_mm,
+                                count: 1,
+                            },
+                            panels: vec![origin],
                         }),
                     }
                 }
             }
         }
-        items.sort_by(|a, b| (b.length_mm * b.width_mm).total_cmp(&(a.length_mm * a.width_mm)));
-        items
+        groups.sort_by(|a, b| {
+            let size = |g: &CutGroup| g.item.length_mm * g.item.width_mm;
+            size(b).total_cmp(&size(a))
+        });
+        groups
+    }
+
+    /// The pieces that have to be cut, grouped by size, largest first.
+    pub fn cut_list(&self) -> Vec<CutItem> {
+        self.cut_groups().into_iter().map(|g| g.item).collect()
     }
 }

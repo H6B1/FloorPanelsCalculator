@@ -72,3 +72,26 @@ fn the_cut_list_groups_pieces_by_size() {
     assert_eq!(total, result.cut_panels);
     assert!(list.iter().any(|i| i.length_mm == 490.0 && i.count >= 8));
 }
+
+#[test]
+fn every_cut_group_says_which_panels_its_pieces_come_from() {
+    let result = estimate(&plan(), &Settings::default()).unwrap();
+
+    for group in result.cut_groups() {
+        assert_eq!(group.panels.len(), group.item.count);
+        for origin in &group.panels {
+            let panel = &result.floors[origin.floor].layout.panels[origin.panel];
+            assert!(panel.is_cut(), "{origin:?} is not a cut panel");
+        }
+    }
+}
+
+#[test]
+fn without_existing_floors_every_panel_counts_as_new() {
+    let result = estimate(&plan(), &Settings::default()).unwrap();
+    let totals = result.use_totals();
+
+    assert_eq!(totals.kept.panels + totals.reused.panels, 0);
+    assert_eq!(totals.new.panels, result.panels);
+    assert!((totals.new.area_m2 - result.floor_area_m2).abs() < 1e-6);
+}

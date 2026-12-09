@@ -2,7 +2,7 @@
 //! browsers).
 
 use floor_core::{
-    Estimate, ExistingLayout, Mirror, OpeningKind, PanelUse, Plan, Point, Swing, WallRef,
+    CutPanel, Estimate, ExistingLayout, Mirror, OpeningKind, PanelUse, Plan, Point, Swing, WallRef,
 };
 use leptos::prelude::*;
 use leptos::{ev, svg};
@@ -39,7 +39,11 @@ pub fn Preview(
     mode: RwSignal<ViewMode>,
     /// Where the slider of the comparison is, from 0 (left) to 1 (right).
     split: RwSignal<f64>,
+    /// Panels to mark, for example while the mouse is over the cut list.
+    highlight: RwSignal<Vec<CutPanel>>,
 ) -> impl IntoView {
+    // The picture and the highlight both read the layouts.
+    let estimate = std::sync::Arc::new(estimate);
     // A reference to the SVG element, to ask the browser how big it is.
     let element = NodeRef::<svg::Svg>::new();
     // The last screen position while dragging.
@@ -153,10 +157,30 @@ pub fn Preview(
                 clip-path=move || if mode.get() == ViewMode::Compare { "url(#after-clip)" } else { "none" }
             >
                 {after}
+                {let estimate = estimate.clone(); move || highlight_layer(&estimate, &highlight.get())}
             </g>
             {walls}
         </svg>
     }
+}
+
+/// The panels that are pointed at in the cut list, marked on the picture.
+fn highlight_layer(estimate: &Estimate, marked: &[CutPanel]) -> impl IntoView + use<> {
+    marked
+        .iter()
+        .filter_map(|origin| {
+            let floor = estimate.floors.get(origin.floor)?;
+            let placed = floor.layout.panels.get(origin.panel)?;
+            let pieces = placed
+                .pieces
+                .iter()
+                .map(|piece| view! { <polygon class="marked" points=point_list(&piece.outline) /> })
+                .collect_view();
+            Some(view! {
+                <g transform=floor_transform(floor.direction_deg, floor.mirror)>{pieces}</g>
+            })
+        })
+        .collect_view()
 }
 
 /// The planned panels: whole panels in faint red, then the used pieces on top so

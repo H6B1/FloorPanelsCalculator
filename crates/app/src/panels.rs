@@ -2,7 +2,7 @@
 //! comparison, and the files to take away. The rules form is on the new floor tab.
 
 use floor_core::{
-    Estimate, ExistingLayout, Plan, Project, Warning, estimate, lay_existing, regions,
+    CutPanel, Estimate, ExistingLayout, Plan, Project, Warning, estimate, lay_existing, regions,
 };
 use leptos::prelude::*;
 use leptos::wasm_bindgen::JsCast;
@@ -95,6 +95,8 @@ pub fn Panels(
     });
     let mode = RwSignal::new(ViewMode::After);
     let split = RwSignal::new(0.5);
+    // The cut panels that the mouse points at in the list, marked on the picture.
+    let highlight = RwSignal::new(Vec::<CutPanel>::new());
     let export_open = RwSignal::new(false);
     let report = RwSignal::new(None::<ReportOptions>);
     let has_before = Signal::derive(move || plan.with(|p| !p.existing().is_empty()));
@@ -132,6 +134,7 @@ pub fn Panels(
                                 split
                                 export_open
                                 report
+                                highlight
                             />
                         }
                             .into_any()
@@ -168,7 +171,7 @@ pub fn RulesForm(form: Form) -> impl IntoView {
     }
 }
 
-/// Totals, floors, warnings and the drawing.
+/// Totals, the cut list, warnings and the drawing.
 #[component]
 fn Results(
     estimate: Estimate,
@@ -183,65 +186,14 @@ fn Results(
     split: RwSignal<f64>,
     export_open: RwSignal<bool>,
     report: RwSignal<Option<ReportOptions>>,
+    highlight: RwSignal<Vec<CutPanel>>,
 ) -> impl IntoView {
-    let cost = estimate.cost.map(|cost| {
-        view! {
-            <div>
-                <dt>"Price"</dt>
-                <dd>{format!("{cost:.2} {currency}")}</dd>
-            </div>
-        }
-    });
+    let money = |value: Option<f64>| {
+        value.map_or_else(|| String::from("–"), |v| format!("{v:.2} {currency}"))
+    };
 
-    let floor_rows = estimate
-        .floors
-        .iter()
-        .map(|floor| {
-            view! {
-                <tr>
-                    <td>{floor.name.clone()}</td>
-                    <td>{format!("{:.2} m²", floor.area_m2)}</td>
-                    <td>{floor.layout.panels.len()}</td>
-                </tr>
-            }
-        })
-        .collect_view();
-    let product_rows = estimate
-        .products
-        .iter()
-        .map(|product| {
-            let names: Vec<&str> = product
-                .floors
-                .iter()
-                .map(|&i| estimate.floors[i].name.as_str())
-                .collect();
-            let price = product
-                .cost
-                .map_or_else(String::new, |cost| format!("{cost:.2} {currency}"));
-            view! {
-                <tr>
-                    <td>
-                        {format!(
-                            "{} × {}, {} per pack",
-                            units.field(product.product.length_mm),
-                            units.short(product.product.width_mm),
-                            product.product.panels_per_pack,
-                        )}
-                    </td>
-                    <td>{names.join(", ")}</td>
-                    <td>{product.summary.packs}</td>
-                    <td>{price}</td>
-                </tr>
-            }
-        })
-        .collect_view();
-    let notes = estimate
-        .notes
-        .iter()
-        .map(|note| view! { <li>{note.clone()}</li> })
-        .collect_view();
-
-    let warnings: Vec<String> = estimate
+    // The warnings popup also carries the notes of the calculation.
+    let mut warnings: Vec<String> = estimate
         .floors
         .iter()
         .flat_map(|floor| {
@@ -251,86 +203,141 @@ fn Results(
                 .map(|&warning| describe(&floor.name, warning, units))
         })
         .collect();
+    warnings.extend(estimate.notes.iter().cloned());
 
-    let (panels, cut, spare, packs) = (
-        estimate.panels,
-        estimate.cut_panels,
-        estimate.spare_panels,
-        estimate.packs,
-    );
-    let areas = format!(
-        "Floor {:.2} m², bought {:.2} m².",
-        estimate.floor_area_m2, estimate.bought_area_m2,
-    );
-
-    // With existing floors the two cases are shown side by side.
-    let money = |value: Option<f64>| {
-        value.map_or_else(|| String::from("–"), |v| format!("{v:.2} {currency}"))
-    };
-    let comparison = estimate.reuse.as_ref().map(|reuse| {
-        view! {
-            <table class="compare">
-                <thead>
-                    <tr>
-                        <th></th>
-                        <th>"Without reuse"</th>
-                        <th>"With reuse"</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <tr>
-                        <th>"Packs to buy"</th>
-                        <td>{packs}</td>
-                        <td>{reuse.packs}</td>
-                    </tr>
-                    <tr>
-                        <th>"Price"</th>
-                        <td>{money(estimate.cost)}</td>
-                        <td>{money(reuse.cost)}</td>
-                    </tr>
-                    <tr>
-                        <th>"Panels to buy"</th>
-                        <td>{panels}</td>
-                        <td>{reuse.to_buy}</td>
-                    </tr>
-                    <tr>
-                        <th>"Stay in place"</th>
-                        <td>"0"</td>
-                        <td>{reuse.kept}</td>
-                    </tr>
-                    <tr>
-                        <th>"Reused"</th>
-                        <td>"0"</td>
-                        <td>{reuse.reused}</td>
-                    </tr>
-                    <tr>
-                        <th>"Spare"</th>
-                        <td>{spare}</td>
-                        <td>{reuse.spare_panels}</td>
-                    </tr>
-                </tbody>
-            </table>
-            <p class="legend">
-                <span><i class="kept"></i>"stays"</span>
-                <span><i class="reused"></i>"reused"</span>
-                <span><i class="buy"></i>"new"</span>
-            </p>
-        }
-    });
-    let has_reuse = comparison.is_some();
-    let cuts = estimate.cut_list();
-    let cut_rows = cuts
-        .iter()
-        .map(|cut| {
+    // Without existing floors everything is new, so only one box is shown.
+    let with_reuse = estimate.reuse.as_ref().map(|reuse| {
+        let totals = estimate.use_totals();
+        let share_row = |class: &'static str, name: &'static str, share: floor_core::UseShare| {
             view! {
                 <tr>
-                    <td>{cut.count}</td>
-                    <td>{format!("{} × {}", units.field(cut.length_mm), units.short(cut.width_mm))}</td>
+                    <th><i class=class></i>{name}</th>
+                    <td>{share.panels}</td>
+                    <td>{format!("{:.2} m²", share.area_m2)}</td>
                 </tr>
             }
-        })
-        .collect_view();
-    let has_cuts = !cuts.is_empty();
+        };
+        view! {
+            <div class="card totals-card">
+                <h3>"With reusing today's floor"</h3>
+                <dl class="totals">
+                    <div>
+                        <dt>"Packs to buy"</dt>
+                        <dd>{reuse.packs}</dd>
+                    </div>
+                    <div>
+                        <dt>"Price"</dt>
+                        <dd>{money(reuse.cost)}</dd>
+                    </div>
+                </dl>
+                <table class="shares">
+                    <thead>
+                        <tr><th></th><th>"Panels"</th><th>"Area"</th></tr>
+                    </thead>
+                    <tbody>
+                        {share_row("kept", "Stay in place", totals.kept)}
+                        {share_row("reused", "Reused", totals.reused)}
+                        {share_row("buy", "New", totals.new)}
+                    </tbody>
+                </table>
+                <p>{format!("Spare panels: {}.", reuse.spare_panels)}</p>
+            </div>
+        }
+    });
+    let reuse_used = with_reuse.is_some();
+
+    let without_reuse = view! {
+        <div class="card totals-card">
+            <h3>{if reuse_used { "Without reusing" } else { "Totals" }}</h3>
+            <dl class="totals">
+                <div>
+                    <dt>"Packs to buy"</dt>
+                    <dd>{estimate.packs}</dd>
+                </div>
+                <div>
+                    <dt>"Price"</dt>
+                    <dd>{money(estimate.cost)}</dd>
+                </div>
+                <div>
+                    <dt>"Panels"</dt>
+                    <dd>{estimate.panels}</dd>
+                </div>
+                <div>
+                    <dt>"Cut"</dt>
+                    <dd>{estimate.cut_panels}</dd>
+                </div>
+                <div>
+                    <dt>"Spare"</dt>
+                    <dd>{estimate.spare_panels}</dd>
+                </div>
+            </dl>
+            <p>
+                {format!(
+                    "Floor {:.2} m², bought {:.2} m².",
+                    estimate.floor_area_m2,
+                    estimate.bought_area_m2,
+                )}
+            </p>
+        </div>
+    };
+
+    // The cut list: the whole card folds, and each size unfolds into its panels.
+    // Pointing at a size or a panel marks it on the picture.
+    let groups = estimate.cut_groups();
+    let piece_total: usize = groups.iter().map(|g| g.item.count).sum();
+    let cuts = (!groups.is_empty()).then(|| {
+        let rows = groups
+            .iter()
+            .map(|group| {
+                let all = group.panels.clone();
+                let items = group
+                    .panels
+                    .iter()
+                    .map(|&origin| {
+                        let floor = &estimate.floors[origin.floor];
+                        let placed = &floor.layout.panels[origin.panel];
+                        let text = format!(
+                            "{}, row {}, panel {}",
+                            floor.name,
+                            placed.row + 1,
+                            placed.column
+                        );
+                        view! {
+                            <li
+                                on:mouseenter=move |_| highlight.set(vec![origin])
+                                on:mouseleave=move |_| highlight.set(Vec::new())
+                            >
+                                {text}
+                            </li>
+                        }
+                    })
+                    .collect_view();
+                let size = format!(
+                    "{} × {} × {}",
+                    group.item.count,
+                    units.field(group.item.length_mm),
+                    units.short(group.item.width_mm)
+                );
+                view! {
+                    <details class="cut-group">
+                        <summary
+                            on:mouseenter=move |_| highlight.set(all.clone())
+                            on:mouseleave=move |_| highlight.set(Vec::new())
+                        >
+                            {size}
+                        </summary>
+                        <ul>{items}</ul>
+                    </details>
+                }
+            })
+            .collect_view();
+        view! {
+            <details class="card cuts-card" open>
+                <summary>{format!("Cuts: {piece_total} pieces, {} sizes", groups.len())}</summary>
+                {rows}
+            </details>
+        }
+    });
 
     let zoom = move |factor: f64| view_box.update(|v| v.zoom(factor, v.centre()));
     let outline = plan.outline().to_vec();
@@ -350,6 +357,7 @@ fn Results(
             fitted
             mode
             split
+            highlight
         />
         {move || {
             report
@@ -405,76 +413,13 @@ fn Results(
             <span class="grip" aria-hidden="true">"⇔"</span>
         </div>
         <div class="overlay">
-            <div class="card totals-card">
-                {comparison}
-                <dl class="totals" hidden=has_reuse>
-                    <div>
-                        <dt>"Packs to buy"</dt>
-                        <dd>{packs}</dd>
-                    </div>
-                    {cost}
-                    <div>
-                        <dt>"Panels"</dt>
-                        <dd>{panels}</dd>
-                    </div>
-                    <div>
-                        <dt>"Cut"</dt>
-                        <dd>{cut}</dd>
-                    </div>
-                    <div>
-                        <dt>"Spare"</dt>
-                        <dd>{spare}</dd>
-                    </div>
-                </dl>
-                <p>{areas}</p>
-            </div>
+            <div class="cards">{with_reuse}{without_reuse}</div>
             <div class="controls">
                 <button type="button" on:click=move |_| export_open.set(true)>"Summary files…"</button>
                 <Warnings warnings open=warnings_open />
             </div>
             <ZoomButtons zoom=Callback::new(zoom) focus=Callback::new(fit) />
-            <div class="card regions-card">
-                <table>
-                    <thead>
-                        <tr>
-                            <th>"Floor"</th>
-                            <th>"Area"</th>
-                            <th>"Panels"</th>
-                        </tr>
-                    </thead>
-                    <tbody>{floor_rows}</tbody>
-                </table>
-                <table>
-                    <thead>
-                        <tr>
-                            <th>"Product"</th>
-                            <th>"Floors"</th>
-                            <th>"Packs"</th>
-                            <th>"Price"</th>
-                        </tr>
-                    </thead>
-                    <tbody>{product_rows}</tbody>
-                </table>
-                <ul class="notes">{notes}</ul>
-                {has_cuts
-                    .then(|| {
-                        view! {
-                            <table>
-                                <thead>
-                                    <tr>
-                                        <th>"Cuts"</th>
-                                        <th>"Piece"</th>
-                                    </tr>
-                                </thead>
-                                <tbody>{cut_rows}</tbody>
-                            </table>
-                        }
-                    })}
-                <small>
-                    "Reuse: panels laid today stay, lifted and cut ones are used again where the "
-                    "lock edges allow it (heuristic). Broken panels are never reused."
-                </small>
-            </div>
+            <div class="cuts-area">{cuts}</div>
         </div>
     }
 }
@@ -503,7 +448,7 @@ fn Warnings(warnings: Vec<String>, open: RwSignal<bool>) -> impl IntoView {
                     {count}
                 </button>
                 <div class="popup" role="region" aria-label="Warnings">
-                    <strong>"⚠ Pieces to check"</strong>
+                    <strong>"⚠ To check"</strong>
                     <ul>{items}</ul>
                 </div>
             </div>

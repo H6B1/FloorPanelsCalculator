@@ -1350,3 +1350,95 @@ td {
 fieldset.followed {
   background: color-mix(in srgb, var(--accent) 6%, transparent);
 }
+
+/* ---- summary cards ---- */
+.cards {
+  grid-column: 1;
+  grid-row: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+  pointer-events: none;
+}
+
+.cards .card h3 {
+  margin: 0 0 0.25rem;
+}
+
+.shares {
+  margin-top: 0.25rem;
+}
+
+.shares th,
+.shares td {
+  padding: 0.0625rem 0.5rem;
+  text-align: left;
+}
+
+.shares i {
+  display: inline-block;
+  width: 0.75rem;
+  height: 0.75rem;
+  margin-right: 0.375rem;
+  border: 1px solid var(--line);
+  vertical-align: -0.0625rem;
+}
+
+.shares i.kept {
+  background: #9cc89b;
+}
+
+.shares i.reused {
+  background: #8fb8e0;
+}
+
+.shares i.buy {
+  background: #d9b98c;
+}
+
+.cuts-area {
+  grid-column: 1;
+  /* Only the room below the totals cards, so the two never overlap. */
+  grid-row: 2 / span 2;
+  align-self: end;
+  min-height: 0;
+  max-height: 100%;
+  overflow-y: auto;
+  pointer-events: none;
+  max-width: 24rem;
+}
+
+.cuts-card summary,
+.cut-group summary {
+  cursor: pointer;
+}
+
+.cuts-card > summary {
+  font-weight: 600;
+}
+
+.cut-group {
+  margin: 0.125rem 0 0 0.75rem;
+}
+
+.cut-group ul {
+  margin: 0.125rem 0 0.25rem;
+  padding-left: 1.5rem;
+  max-height: 12rem;
+  overflow-y: auto;
+  font-size: 0.85rem;
+}
+
+.cut-group li:hover,
+.cut-group summary:hover {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+/* The panels that the mouse points at in the cut list. */
+.preview .marked {
+  fill: rgb(255 214 0 / 55%);
+  stroke: #d10000;
+  stroke-width: 3;
+  pointer-events: none;
+}
