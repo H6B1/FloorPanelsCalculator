@@ -18,8 +18,6 @@ pub const FIT_SPACE: f64 = 1.45;
 pub enum ViewMode {
     /// The planned floor.
     After,
-    /// The floor that is laid today.
-    Before,
     /// Both: today on the left of a slider, planned on the right.
     Compare,
 }
@@ -152,7 +150,6 @@ pub fn Preview(
                 {before_layers}
             </g>
             <g
-                style:display=move || if mode.get() == ViewMode::Before { "none" } else { "inline" }
                 clip-path=move || if mode.get() == ViewMode::Compare { "url(#after-clip)" } else { "none" }
             >
                 {after}

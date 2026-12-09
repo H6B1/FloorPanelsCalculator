@@ -1025,43 +1025,47 @@ td {
 }
 
 /* ---- summary: comparison, modes ---- */
-.view-modes {
-  display: flex;
-  gap: 0.25rem;
-  padding: 0.25rem;
-}
-
-.view-modes button[aria-pressed="true"] {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
-}
-
-/* A line over the picture where today ends and the plan begins. */
+/* The bar over the picture where today ends and the plan begins. */
 .compare-line {
   position: absolute;
   top: 0;
   bottom: 0;
-  width: 0;
-  border-left: 2px solid var(--accent);
-  pointer-events: none;
-  z-index: 2;
-}
-
-.compare-bar {
-  position: absolute;
-  left: 50%;
-  bottom: 0.75rem;
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
+  width: 1.5rem;
+  margin-left: -0.75rem;
+  cursor: ew-resize;
+  touch-action: none;
   z-index: 3;
-  width: min(32rem, 70%);
 }
 
-.compare-bar input {
-  flex: 1;
+.compare-line::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(50% - 1px);
+  width: 2px;
+  background: var(--accent);
+}
+
+.compare-line .grip {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 2rem;
+  height: 2rem;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 40%);
+}
+
+.controls button[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
 }
 
 .dimmed {
@@ -1110,7 +1114,6 @@ td {
   header,
   .backdrop,
   .overlay,
-  .compare-bar,
   .compare-line,
   .stage > .preview,
   main > section:not(:has(.print-report)) {

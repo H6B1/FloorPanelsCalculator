@@ -5,6 +5,7 @@ use floor_core::{
     Estimate, ExistingLayout, Plan, Project, Warning, estimate, lay_existing, regions,
 };
 use leptos::prelude::*;
+use leptos::wasm_bindgen::JsCast;
 
 use crate::calculation::FormValues;
 use crate::field::{Field, LengthField};
@@ -365,22 +366,42 @@ fn Results(
                     }
                 })
         }}
-        <div class="compare-line" hidden=move || mode.get() != ViewMode::Compare style:left=move || format!("{}%", split.get() * 100.0)></div>
-        <div class="compare-bar card" hidden=move || mode.get() != ViewMode::Compare>
-            <span>"Today"</span>
-            <input
-                type="range"
-                min="0"
-                max="100"
-                aria-label="Compare today with the plan"
-                prop:value=move || (split.get() * 100.0).round().to_string()
-                on:input=move |event| {
-                    if let Ok(percent) = event_target_value(&event).parse::<f64>() {
-                        split.set((percent / 100.0).clamp(0.0, 1.0));
+        // The bar divides today (left) from the plan (right). Drag it by its handle.
+        <div
+            class="compare-line"
+            hidden=move || mode.get() != ViewMode::Compare
+            style:left=move || format!("{}%", split.get() * 100.0)
+            title="Drag to compare today (left) with the plan (right)"
+            on:pointerdown=move |event| {
+                let Some(bar) = event
+                    .current_target()
+                    .and_then(|t| t.dyn_into::<leptos::web_sys::Element>().ok())
+                else {
+                    return;
+                };
+                let _ = bar.set_pointer_capture(event.pointer_id());
+                event.prevent_default();
+            }
+            on:pointermove=move |event| {
+                let Some(bar) = event
+                    .current_target()
+                    .and_then(|t| t.dyn_into::<leptos::web_sys::Element>().ok())
+                else {
+                    return;
+                };
+                if !bar.has_pointer_capture(event.pointer_id()) {
+                    return;
+                }
+                if let Some(stage) = bar.parent_element() {
+                    let rect = stage.get_bounding_client_rect();
+                    if rect.width() > 0.0 {
+                        let at = (f64::from(event.client_x()) - rect.left()) / rect.width();
+                        split.set(at.clamp(0.0, 1.0));
                     }
                 }
-            />
-            <span>"Planned"</span>
+            }
+        >
+            <span class="grip" aria-hidden="true">"⇔"</span>
         </div>
         <div class="overlay">
             <div class="card totals-card">
@@ -407,20 +428,19 @@ fn Results(
                 <p>{areas}</p>
             </div>
             <div class="controls">
-                <div class="view-modes card" hidden=move || !has_before.get()>
-                    {[("Plan", ViewMode::After), ("Today", ViewMode::Before), ("Compare", ViewMode::Compare)]
-                        .map(|(text, value)| {
-                            view! {
-                                <button
-                                    type="button"
-                                    aria-pressed=move || (mode.get() == value).to_string()
-                                    on:click=move |_| mode.set(value)
-                                >
-                                    {text}
-                                </button>
-                            }
-                        })}
-                </div>
+                <button
+                    type="button"
+                    hidden=move || !has_before.get()
+                    aria-pressed=move || (mode.get() == ViewMode::Compare).to_string()
+                    title="Drag the bar over the picture to compare today with the plan"
+                    on:click=move |_| {
+                        mode.update(|m| {
+                            *m = if *m == ViewMode::Compare { ViewMode::After } else { ViewMode::Compare };
+                        })
+                    }
+                >
+                    "⇔ Compare"
+                </button>
                 <button type="button" on:click=move |_| export_open.set(true)>"Summary files…"</button>
                 <Warnings warnings open=warnings_open />
             </div>
