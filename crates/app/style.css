@@ -85,6 +85,14 @@ header .error {
   width: 0.75rem;
 }
 
+/* A thin line in the spacer after undo and redo, so the groups read apart. */
+.workspace .toolbar > .gap:nth-child(3) {
+  width: 1px;
+  height: 1.25rem;
+  margin: 0 0.375rem;
+  background: var(--line);
+}
+
 .toolbar .spacer {
   flex: 1;
 }
@@ -1460,4 +1468,13 @@ fieldset.followed {
   stroke: #d10000;
   stroke-width: 3;
   pointer-events: none;
+}
+
+/* Undo and redo: a square icon button. */
+.toolbar button.icon {
+  width: 1.75rem;
+  padding: 0;
+  justify-content: center;
+  font-size: 1.1rem;
+  line-height: 1;
 }

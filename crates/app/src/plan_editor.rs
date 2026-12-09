@@ -132,6 +132,27 @@ pub fn PlanEditor(
     view! {
         <div class="workspace">
             <div class="toolbar">
+                <button
+                    type="button"
+                    class="icon"
+                    title="Undo"
+                    aria-label="Undo"
+                    disabled=move || !editor.with(EditorState::can_undo)
+                    on:click=move |_| editor.update(EditorState::undo)
+                >
+                    "↶"
+                </button>
+                <button
+                    type="button"
+                    class="icon"
+                    title="Redo"
+                    aria-label="Redo"
+                    disabled=move || !editor.with(EditorState::can_redo)
+                    on:click=move |_| editor.update(EditorState::redo)
+                >
+                    "↷"
+                </button>
+                <span class="gap"></span>
                 {tool_button(Tool::Select, "Select")}
                 {(mode == EditorMode::Design)
                     .then(|| {
@@ -167,21 +188,6 @@ pub fn PlanEditor(
                             </button>
                         }
                     })}
-                <span class="gap"></span>
-                <button
-                    type="button"
-                    disabled=move || !editor.with(EditorState::can_undo)
-                    on:click=move |_| editor.update(EditorState::undo)
-                >
-                    "Undo"
-                </button>
-                <button
-                    type="button"
-                    disabled=move || !editor.with(EditorState::can_redo)
-                    on:click=move |_| editor.update(EditorState::redo)
-                >
-                    "Redo"
-                </button>
                 <span class="gap"></span>
                 <span class="message error" aria-live="polite">
                     {move || editor.with(|e| e.message.clone())}
