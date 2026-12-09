@@ -162,8 +162,10 @@ pub struct EditorState {
     pub message: Option<String>,
     /// The picture under the plan. It has no undo.
     pub background: Option<Background>,
-    /// Whether the mouse can pick the picture up (only on the design tab).
-    pub picture_pickable: bool,
+    /// Whether walls, corners, doors, windows and the picture can be picked up and
+    /// deleted. Only the plan design tab allows it; the other tabs only select
+    /// regions and floors.
+    pub geometry_editable: bool,
     /// Earlier plans, newest last.
     past: Vec<Plan>,
     /// Undone plans, for redo.
@@ -180,7 +182,7 @@ impl Default for EditorState {
             selection: None,
             message: None,
             background: None,
-            picture_pickable: false,
+            geometry_editable: true,
             past: Vec::new(),
             future: Vec::new(),
             drag: None,
@@ -532,11 +534,13 @@ impl EditorState {
     /// What the select tool would pick up at `point`. Corners come first, then
     /// ends of inner walls, then doors and windows, then walls.
     pub fn handle_at(&self, point: Point, tolerance: f64) -> Option<Handle> {
+        if !self.geometry_editable {
+            return None;
+        }
         let near = |p: Point| p.distance(point) <= tolerance;
 
         // The grips of a selected picture come first.
-        if self.picture_pickable
-            && self.selection == Some(Item::Background)
+        if self.selection == Some(Item::Background)
             && let Some(picture) = &self.background
             && let Some(grip) = picture::corners(picture).iter().position(|&c| near(c))
         {
@@ -583,7 +587,7 @@ impl EditorState {
         let picture = self
             .background
             .as_ref()
-            .filter(|b| self.picture_pickable && b.visible)?;
+            .filter(|b| self.geometry_editable && b.visible)?;
         let picked = self.selection == Some(Item::Background)
             || !regions(&self.plan).iter().any(|r| r.contains(point));
         (picked && picture::contains(picture, point)).then_some(Handle::Picture)
@@ -801,6 +805,19 @@ impl EditorState {
 
     /// Deletes what is selected, if it can be deleted.
     pub fn delete_selected(&mut self) {
+        let geometry = matches!(
+            self.selection,
+            Some(
+                Item::Outline
+                    | Item::Corner(_)
+                    | Item::Wall(_)
+                    | Item::Opening(_)
+                    | Item::Background
+            )
+        );
+        if geometry && !self.geometry_editable {
+            return;
+        }
         match self.selection {
             Some(Item::Corner(corner)) => {
                 self.edit(|plan| plan.remove_corner(corner));

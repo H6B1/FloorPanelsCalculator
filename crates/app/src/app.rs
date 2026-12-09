@@ -162,7 +162,7 @@ pub fn App() -> impl IntoView {
     Effect::new(move |previous: Option<Screen>| {
         let now = screen.get();
         // Only the design tab can pick up the picture with the mouse.
-        editor.update(|e| e.picture_pickable = now == Screen::Plan);
+        editor.update(|e| e.geometry_editable = now == Screen::Plan);
         if previous.is_some_and(|before| before != now) {
             editor.update(|e| {
                 e.cancel_draft();

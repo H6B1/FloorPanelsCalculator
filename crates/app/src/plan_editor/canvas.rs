@@ -633,7 +633,7 @@ fn draw_selection(
     let plan = &editor.plan;
     let size = view.text_size();
     let radius = size * 0.35;
-    let selecting = editor.tool == Tool::Select;
+    let selecting = editor.tool == Tool::Select && editor.geometry_editable;
 
     // Dots on every corner and wall end, so it is clear what can be dragged.
     let dots = selecting.then(|| {

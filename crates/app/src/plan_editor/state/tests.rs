@@ -829,7 +829,6 @@ fn deleting_an_existing_floor_removes_it() {
 
 fn with_picture() -> EditorState {
     let mut editor = with_outline();
-    editor.picture_pickable = true;
     editor.background = Some(Background {
         image: String::from("data:image/png;base64,AAAA"),
         x_mm: -3000.0,
@@ -878,7 +877,7 @@ fn dragging_a_corner_of_the_selected_picture_resizes_it_in_proportion() {
 #[test]
 fn the_picture_cannot_be_picked_up_on_the_other_tabs() {
     let mut editor = with_picture();
-    editor.picture_pickable = false;
+    editor.geometry_editable = false;
     drag(&mut editor, (-1000.0, -1000.0), (-500.0, -800.0));
 
     assert_eq!(editor.selection, None);
@@ -904,4 +903,28 @@ fn a_hidden_picture_cannot_be_picked_up() {
 
     assert_eq!(editor.selection, None);
     assert_eq!(editor.background.unwrap().x_mm, -3000.0);
+}
+
+#[test]
+fn walls_corners_and_openings_cannot_be_picked_up_or_deleted_after_the_design_tab() {
+    let mut editor = with_wall();
+    editor.geometry_editable = false;
+    let before = editor.plan.clone();
+
+    // A corner and the wall: nothing is picked, so nothing is dragged.
+    drag(&mut editor, (0.0, 0.0), (500.0, 500.0));
+    drag(&mut editor, (2000.0, 1500.0), (2500.0, 1500.0));
+    editor.selection = Some(Item::Wall(floor_core::WallRef::Inner(0)));
+    editor.delete_selected();
+
+    assert_eq!(editor.plan, before);
+}
+
+#[test]
+fn regions_can_still_be_selected_on_the_other_tabs() {
+    let mut editor = with_wall();
+    editor.geometry_editable = false;
+    editor.begin_drag(Point::new(1000.0, 1500.0), TOLERANCE);
+
+    assert!(matches!(editor.selection, Some(Item::Region(_))));
 }
