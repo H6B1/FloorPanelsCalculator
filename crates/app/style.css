@@ -140,6 +140,19 @@ main > section {
 
 .workspace .toolbar {
   grid-column: 1 / -1;
+  /* The same height on every tab, whatever the buttons are. */
+  min-height: 1.75rem;
+  box-sizing: content-box;
+}
+
+.workspace .toolbar > button,
+.workspace .toolbar > .file {
+  box-sizing: border-box;
+  height: 1.75rem;
+  padding-top: 0;
+  padding-bottom: 0;
+  display: inline-flex;
+  align-items: center;
 }
 
 .workspace .message {
