@@ -46,17 +46,19 @@ precisely, **Delete** removes the selection.
 
 ## Run
 
-Requirements: Rust with the `wasm32-unknown-unknown` target and
-[Trunk](https://trunkrs.dev).
+You need Rust and [Trunk](https://trunkrs.dev), the tool that builds the app for the
+browser. Rust must also be able to compile to WebAssembly (the format browsers run).
 
 ```sh
-# Arch Linux
+# 1. Install the tools
+# Arch Linux (the rust-wasm package adds WebAssembly support):
 sudo pacman -S rust rust-wasm trunk
-# other systems
+# Other systems (rustup adds WebAssembly support with the second command):
 rustup target add wasm32-unknown-unknown && cargo install trunk --locked
 
+# 2. Start the app; it opens at http://localhost:8080 (use http, not https)
 cd crates/app
-trunk serve --open     # http://localhost:8080 (use http, not https)
+trunk serve --open
 ```
 
 ## Check
