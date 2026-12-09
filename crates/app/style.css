@@ -1251,3 +1251,48 @@ td {
   gap: 1rem;
   margin: 0.25rem 0;
 }
+
+/* ---- dropdowns in the header ---- */
+.menu {
+  position: relative;
+  z-index: 12;
+}
+
+.menu-items {
+  position: absolute;
+  top: calc(100% + 0.25rem);
+  right: 0;
+  min-width: 13rem;
+  width: max-content;
+  white-space: nowrap;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: Canvas;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 30%);
+}
+
+.menu-items > button,
+.menu-items > a.button,
+.menu-items > .menu-file {
+  text-align: left;
+  padding: 0.375rem 0.5rem;
+}
+
+.settings-items {
+  width: max-content;
+}
+
+.settings-items select {
+  width: 11rem;
+}
+
+/* Catches the click that closes a dropdown. */
+.menu-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 11;
+}

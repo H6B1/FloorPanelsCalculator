@@ -10,7 +10,7 @@ use crate::calculation::FormValues;
 use crate::panels::{Form, Panels};
 use crate::plan_editor::{EditorMode, EditorState, PlanEditor, Tool, ViewBox};
 use crate::preferences::Prefs;
-use crate::settings_dialog::SettingsDialog;
+use crate::settings_dialog::SettingsPanel;
 use crate::storage::{self, Stored};
 
 /// The screens that can be chosen at the top.
@@ -24,6 +24,13 @@ enum Screen {
     New,
     /// Results, comparison and files.
     Summary,
+}
+
+/// The dropdowns in the top right corner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Menu {
+    Project,
+    Settings,
 }
 
 /// Shows a yes/no question. Anything but "yes" counts as "no".
@@ -41,7 +48,8 @@ pub fn App() -> impl IntoView {
     // that reads it updates.
     let screen = RwSignal::new(Screen::Plan);
     let notice = RwSignal::new(None::<String>);
-    let settings_open = RwSignal::new(false);
+    // Which dropdown of the header is open, if any.
+    let menu = RwSignal::new(None::<Menu>);
 
     // What the person chose (units, currency) is kept in the browser, apart from
     // the project, and shared with every part of the page.
@@ -182,26 +190,77 @@ pub fn App() -> impl IntoView {
                 {tab(Screen::New, "3. New floor")}
                 {tab(Screen::Summary, "4. Summary")}
                 <span class="spacer"></span>
-                <button type="button" on:click=new_project>"New project"</button>
-                <label class="file">
-                    "Open file"
-                    <input type="file" accept=".json,application/json" on:change=open_file />
-                </label>
-                <a class="button" download="floor-project.json" href=move || project.with(storage::download_url)>
-                    "Save to file"
-                </a>
-                <button
-                    type="button"
-                    aria-label="Settings"
-                    title="Settings"
-                    on:click=move |_| settings_open.set(true)
-                >
-                    "⚙"
-                </button>
+                <div class="menu">
+                    <button
+                        type="button"
+                        aria-haspopup="true"
+                        aria-expanded=move || (menu.get() == Some(Menu::Project)).to_string()
+                        on:click=move |_| {
+                            menu.update(|m| {
+                                *m = if *m == Some(Menu::Project) { None } else { Some(Menu::Project) };
+                            })
+                        }
+                    >
+                        "Project ▾"
+                    </button>
+                    <div class="menu-items" hidden=move || menu.get() != Some(Menu::Project)>
+                        <button
+                            type="button"
+                            on:click=move |event| {
+                                menu.set(None);
+                                new_project(event);
+                            }
+                        >
+                            "New project"
+                        </button>
+                        <label class="file menu-file">
+                            "Open project from file…"
+                            <input
+                                type="file"
+                                accept=".json,application/json"
+                                on:change=move |event| {
+                                    menu.set(None);
+                                    open_file(event);
+                                }
+                            />
+                        </label>
+                        <a
+                            class="button"
+                            download="floor-project.json"
+                            href=move || project.with(storage::download_url)
+                            on:click=move |_| menu.set(None)
+                        >
+                            "Save project to file"
+                        </a>
+                    </div>
+                </div>
+                <div class="menu">
+                    <button
+                        type="button"
+                        aria-label="Settings"
+                        aria-haspopup="true"
+                        aria-expanded=move || (menu.get() == Some(Menu::Settings)).to_string()
+                        title="Settings"
+                        on:click=move |_| {
+                            menu.update(|m| {
+                                *m = if *m == Some(Menu::Settings) { None } else { Some(Menu::Settings) };
+                            })
+                        }
+                    >
+                        "⚙ ▾"
+                    </button>
+                    <div
+                        class="menu-items settings-items"
+                        hidden=move || menu.get() != Some(Menu::Settings)
+                    >
+                        <SettingsPanel />
+                    </div>
+                </div>
             </div>
             <p class="error" aria-live="polite">{move || notice.get()}</p>
         </header>
-        <SettingsDialog open=settings_open />
+        // A click anywhere else closes an open dropdown.
+        <div class="menu-backdrop" hidden=move || menu.get().is_none() on:click=move |_| menu.set(None)></div>
         // Both screens stay on the page and one is hidden, so that nothing
         // typed or drawn is lost when switching.
         <main>

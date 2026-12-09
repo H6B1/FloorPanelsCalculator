@@ -10,7 +10,7 @@
 //! - `preview`: the drawing of the calculated floor.
 //! - `storage`: saving in the browser and in files.
 //! - `units`, `preferences`: what the person chose: units and currency.
-//! - `settings_dialog`: where they are changed.
+//! - `settings_dialog`: where they are changed (the settings dropdown).
 //! - `field`: a shared input.
 //! - `zoom_buttons`: plus, minus and focus for the drawings.
 
