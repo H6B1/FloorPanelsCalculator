@@ -1,106 +1,129 @@
 # Floor Panels Calculator
 
-Work out how many click panels a floor needs.
+A free, open-source web app that works out how many **click panels** (laminate or vinyl
+planks with locking edges) a floor needs: panels, cuts, spare panels, packs and price.
+It can also reuse the panels that are already laid, and shows the result **with and
+without** reuse. Everything runs in the browser; there is no server and no login.
 
-**Status:** milestone R2 of the surface redesign, plus editor and settings fixes (see [docs/surfaces.md](docs/surfaces.md)).
+Written in Rust (Leptos, compiled to WebAssembly). All maths lives in a separate crate
+without any user interface, so it can be tested natively and rewritten in another
+language later.
 
-1. **Floor plan:** an outline whose corners can be added and removed, inner walls with
-   thickness, doors and windows, and **floors**. Objects are listed on the left and their
-   variables are edited on the right.
-2. **Panels and price:** the rules (wall gap, spare, currency) and the results: packs and
-   price per product, panels per floor, and the laid floor, which can be moved and zoomed.
+## What it does
 
-The gear button opens the settings: units of length and currency, kept in the browser.
-Hold **Shift** for precise placement, press **Escape** or right click to cancel.
+The app has four tabs.
 
-A floor covers one or more regions (areas enclosed by walls) with one product in one
-pattern. A door can let the floor continue through it, and a floor can continue the
-pattern of another so rows and joints line up.
+1. **Plan design:** draw the outline, inner walls (with thickness), doors and windows.
+   Optionally put a photo or drawing of the plan under it to trace the walls (the
+   picture is moved and scaled with the mouse and saved in the project). Doors let the
+   floor continue through them automatically.
+2. **Existing floor** (can be skipped): describe the floor that is laid today, with its
+   panels, pattern and start corner, and mark the broken panels. A live picture shows
+   how it looks now.
+3. **New floor:** add floors (the surfaces to be laid) and give each its panel, price,
+   pattern, row direction and start corner. A floor can continue another floor or follow
+   an existing floor so panels and joints line up and the panels already laid can
+   stay. The planned panels are shown live; "Find best start" tries start positions.
+4. **Summary:** totals with and without reuse (packs, price, panels that stay, are
+   reused or are new, bought area, spares, cuts), a cut list that highlights the panels
+   on the picture, and a before/after bar to compare. "Summary files…" downloads the
+   project as JSON or prints a report (choose the parts, orientation and whether before
+   and after share a page) that can be saved as a PDF.
 
-The project is saved in the browser automatically and can be saved to and opened from
-a file.
+Patterns: straight rows with offsets (for example joints at 0, 345 and 655 mm),
+herringbone, chevron and custom patterns drawn by the user. Only straight rows supply
+panels for reuse; the others are counted without reuse.
 
-Not yet: existing floors and broken panels, reusing panels (the pack count is
-therefore on the high side), custom, herringbone and chevron patterns.
+Reuse rules: a planned panel exactly where an unbroken panel lies today **stays**; other
+unbroken pieces are lifted and used again where they are large enough and have factory
+edges on every side that has to click into a neighbour (nothing is turned around, saw
+cuts are subtracted); everything else is **new**. Broken panels are never reused.
 
-The full description and the plan are in [IDEA.md](IDEA.md).
-
-## Requirements
-
-- Rust with the `wasm32-unknown-unknown` target
-- [Trunk](https://trunkrs.dev), which builds the web app
-
-On Arch Linux:
-
-```sh
-sudo pacman -S rust rust-wasm trunk
-```
-
-With `rustup` on other systems:
-
-```sh
-rustup target add wasm32-unknown-unknown
-cargo install trunk --locked
-```
+Units (mm, cm, m, in) and currency are personal preferences kept in the browser. The
+project is saved in the browser automatically and can be saved to and opened from a JSON
+file. Press **Escape** or the right mouse button to cancel, hold **Shift** to place
+precisely, **Delete** removes the selection.
 
 ## Run
 
-```sh
-cd crates/app
-trunk serve --open
-```
+Requirements: Rust with the `wasm32-unknown-unknown` target and
+[Trunk](https://trunkrs.dev).
 
-The page opens at <http://localhost:8080> (use `http`, not `https`) and reloads when the code changes.
+```sh
+# Arch Linux
+sudo pacman -S rust rust-wasm trunk
+# other systems
+rustup target add wasm32-unknown-unknown && cargo install trunk --locked
+
+cd crates/app
+trunk serve --open     # http://localhost:8080 (use http, not https)
+```
 
 ## Check
 
-Run these from the project folder. CI runs the same checks.
+CI runs the same commands.
 
 ```sh
 cargo fmt --all --check
-cargo clippy --all-targets -- -D warnings
-cargo test
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+(cd crates/app && trunk build --release)
 ```
 
-## Layout
-
-| Path          | Contents                                                      |
-|---------------|---------------------------------------------------------------|
-| `crates/core` | Calculation engine (`floor-core`), with no user interface     |
-| `crates/app`  | Web interface (`floor-app`), built with Leptos                |
-| `IDEA.md`     | Specification and milestones                                  |
+The `Deploy` workflow publishes the app to GitHub Pages on each push to the main branch.
+Enable it once: **Settings → Pages → Source: GitHub Actions**.
 
 ## Project files
 
-A project is a JSON file with a format `version`, the floor `plan` and the `settings`.
-All lengths are in millimetres. `crates/core/tests/cases/` holds example projects with
-their expected results; they can be used to check a rewrite in another language.
+A project is a JSON file with a format `version` (now 4; older versions are refused), the
+`plan`, the `settings` and an optional `background` picture. All lengths are in
+millimetres. `crates/core/tests/cases/` holds example projects with expected results;
+they can be used to check a rewrite in another language.
 
-## Reading the code
+## Working on the code (people and LLMs)
 
-Start with the tests, which show how each part behaves.
+Read [AGENTS.md](AGENTS.md): how to work with the author, the architecture, domain
+rules, pitfalls and how the interface was verified. Start reading the code with the
+tests, which show how each part behaves. `cargo doc --open` shows the code comments.
 
-| Step | Code | Tests |
-|------|------|-------|
-| 1. Panel product | `crates/core/src/panel.rs` | `crates/core/tests/panel_spec.rs` |
-| 2. Floor plan rules | `plan.rs`, `geometry.rs`, `regions.rs` | `tests/plan.rs`, `tests/regions.rs` |
-| 2b. Floors and doorways | `floors.rs`, `doorways.rs` | `tests/floors.rs` |
-| 3. Area, pattern, placing panels | `area.rs`, `pattern.rs`, `layout.rs` | `tests/straight_layout.rs` |
-| 4. Packs and the whole calculation | `summary.rs`, `estimate.rs`, `settings.rs` | `tests/summary.rs`, `tests/cases.rs` |
-| 5. Project files | `project.rs` | `tests/project.rs` |
-| 6. What the editor does | `crates/app/src/plan_editor/state.rs`, `snap.rs`, `view.rs` | `tests.rs` in the folder named after each |
-| 7. Editor screen | `plan_editor.rs`, `canvas.rs`, `outliner.rs`, `properties.rs` | |
-| 8. Results screen | `panels.rs`, `preview.rs`, `calculation.rs` | `calculation/tests.rs` |
-| 9. The page and saving | `app.rs`, `storage.rs` | |
+## Known bugs and improvements
 
-`cargo doc --open` shows the code comments as web pages.
+No known calculation bugs. Open items, roughly in order:
 
-## Publish
+**UI/UX (the next step: collect, then fix together)**
+- Selected floor is orange on gray in the lists and on the plan: bad contrast.
+- The summary boxes (with reusing / without reusing / new floor) have the right content
+  but the layout needs a redesign.
+- Implement a nicer overall look. Idea: dots instead of a grid on the plan.
+- The cut list is very long; present it differently.
 
-The `Deploy` workflow publishes the app to GitHub Pages on each push to the main
-branch. Enable it once in the repository: **Settings → Pages → Source: GitHub
-Actions**.
+**Features**
+- Keyboard shortcuts: 1 to 4 for the tabs (ignored while typing in a field, and with
+  Ctrl, Alt or Meta held), tool keys (V select, O outline, W wall, D door, N window),
+  Z and Shift+Z for undo and redo, F to focus the picture, and a help list.
+- Custom names for regions.
+- Eyes (show or hide) exist for the picture, doors and windows; decide whether floors,
+  regions, inner walls and existing floors get them (a hidden floor still counts).
+- Header dropdown extras: report a bug, contacts.
+- Drag a sample pattern onto the existing floor to set its shift (it is typed today).
+- Picture scaling by two points with a known distance.
+- Check the one-page landscape layout of the report on more plans.
+- Walls: outside walls have no thickness and no floor under outside doors; pillars
+  and free-standing walls are not handled.
+
+**Limits**
+- Areas are always in m², also when lengths are in inches.
+- Floors refer to regions by a point inside them, so moving a wall across that point
+  changes which region a floor covers (a note appears if a region ends without a floor).
+- Region and floor numbers are list positions and can change when walls change.
+- One project per browser; no project list, login or server.
+- Undo is kept per tab. An undo can be refused when it conflicts with later changes on
+  another tab; deleting an existing floor also frees the floors that followed it, and
+  undoing the delete does not re-attach them.
+- Touch and small screens are only partly supported.
+- CI and the Pages deployment have not run yet (the repository is new).
 
 ## Licence
 
-[MIT](LICENSE)
+[MIT](LICENSE). Anyone may use, change and share the code, even commercially, if the
+copyright notice stays. There is no warranty.
