@@ -259,7 +259,40 @@ pub struct Plan {
     existing: Vec<ExistingFloor>,
 }
 
+/// The part of a plan that one tab of the app edits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlanPart {
+    /// Outline, inner walls, doors and windows.
+    Design,
+    /// The floors that are laid today.
+    Existing,
+    /// The planned floors.
+    New,
+}
+
 impl Plan {
+    /// This plan with one part taken from another plan. Used to undo a change on
+    /// one tab without touching what other tabs changed since.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the result would not be a valid plan, for example when the other
+    /// part no longer fits the walls.
+    pub fn with_part_of(&self, other: &Plan, part: PlanPart) -> Result<Plan, PlanError> {
+        let mut plan = self.clone();
+        match part {
+            PlanPart::Design => {
+                plan.outline = other.outline.clone();
+                plan.inner_walls = other.inner_walls.clone();
+                plan.openings = other.openings.clone();
+            }
+            PlanPart::Existing => plan.existing = other.existing.clone(),
+            PlanPart::New => plan.floors = other.floors.clone(),
+        }
+        plan.validate()?;
+        Ok(plan)
+    }
+
     // ----- reading -----
 
     /// The floors that are laid today.

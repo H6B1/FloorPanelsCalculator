@@ -47,7 +47,7 @@ pub use panel::{PanelSpec, PanelSpecError};
 pub use pattern::{PatternError, StraightPattern};
 pub use plan::{
     DEFAULT_THICKNESS_MM, InnerWall, MAX_THICKNESS_MM, MIN_WALL_MM, Opening, OpeningKind, Plan,
-    PlanError, Swing, Wall, WallHit, WallRef,
+    PlanError, PlanPart, Swing, Wall, WallHit, WallRef,
 };
 pub use project::{Background, PROJECT_VERSION, Project, ProjectError};
 pub use regions::{Region, regions};

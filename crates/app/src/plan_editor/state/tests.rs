@@ -1,6 +1,6 @@
 //! Using the editor: drawing the outline, inner walls, doors, dragging, undoing.
 
-use floor_core::{Background, OpeningKind};
+use floor_core::{Background, Floor, OpeningKind, PlanPart};
 
 use super::*;
 
@@ -626,6 +626,8 @@ fn a_second_floor_only_gets_what_is_left() {
 #[test]
 fn adding_a_floor_can_be_undone_in_one_step() {
     let mut editor = with_wall();
+    // Floors are added on the new floor tab, which undoes its own steps.
+    editor.scope = PlanPart::New;
 
     editor.add_floor();
     editor.undo();
@@ -962,4 +964,39 @@ fn hidden_marks_are_forgotten_when_the_numbering_changes() {
     editor.delete_selected();
 
     assert!(editor.hidden_openings.is_empty());
+}
+
+#[test]
+fn undo_only_touches_the_changes_made_on_the_same_tab() {
+    let mut editor = with_wall();
+    let walls_before = editor.plan.inner_walls().len();
+
+    // A change on the new floor tab...
+    editor.scope = PlanPart::New;
+    assert!(editor.edit(|plan| { plan.add_floor(Floor::new("Test")).map(|_| ()) }));
+    assert_eq!(editor.plan.floors().len(), 1);
+
+    // ...is not undone from the design tab, which undoes its own last change.
+    editor.scope = PlanPart::Design;
+    editor.undo();
+    assert_eq!(editor.plan.inner_walls().len(), walls_before - 1);
+    assert_eq!(editor.plan.floors().len(), 1, "the floor stays");
+
+    // The floor change can be undone and redone on its own tab.
+    editor.scope = PlanPart::New;
+    assert!(editor.can_undo());
+    editor.undo();
+    assert!(editor.plan.floors().is_empty());
+    assert!(editor.plan.inner_walls().len() < walls_before);
+    editor.redo();
+    assert_eq!(editor.plan.floors().len(), 1);
+}
+
+#[test]
+fn a_tab_without_changes_has_nothing_to_undo() {
+    let mut editor = with_wall();
+    editor.scope = PlanPart::Existing;
+    assert!(!editor.can_undo());
+    editor.undo();
+    assert!(!editor.plan.inner_walls().is_empty());
 }

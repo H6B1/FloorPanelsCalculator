@@ -5,8 +5,8 @@
 
 use floor_core::{
     Background, DEFAULT_THICKNESS_MM, ExistingFloor, Floor, InnerWall, MIN_WALL_MM, Opening,
-    OpeningKind, Plan, PlanError, Point, Settings, WallRef, distance_to_segment, lay_existing,
-    regions,
+    OpeningKind, Plan, PlanError, PlanPart, Point, Settings, WallRef, distance_to_segment,
+    lay_existing, regions,
 };
 
 use super::picture;
@@ -169,10 +169,13 @@ pub struct EditorState {
     /// deleted. Only the plan design tab allows it; the other tabs only select
     /// regions and floors.
     pub geometry_editable: bool,
+    /// The part of the plan the current tab edits. Undo and redo only act on the
+    /// steps made on the same tab, so what is undone is always in view.
+    pub scope: PlanPart,
     /// Earlier plans, newest last.
-    past: Vec<Plan>,
+    past: Vec<Step>,
     /// Undone plans, for redo.
-    future: Vec<Plan>,
+    future: Vec<Step>,
     drag: Option<Drag>,
 }
 
@@ -187,9 +190,34 @@ impl Default for EditorState {
             background: None,
             hidden_openings: std::collections::BTreeSet::new(),
             geometry_editable: true,
+            scope: PlanPart::Design,
             past: Vec::new(),
             future: Vec::new(),
             drag: None,
+        }
+    }
+}
+
+/// One step of the history. For the past it holds the plan before the step, for the
+/// future the plan after it.
+#[derive(Debug, Clone)]
+struct Step {
+    /// The tab that made the step; `None` for a whole new plan, such as an opened
+    /// file, which is undone from the design tab.
+    part: Option<PlanPart>,
+    plan: Plan,
+}
+
+impl Step {
+    fn belongs_to(&self, scope: PlanPart) -> bool {
+        self.part == Some(scope) || (self.part.is_none() && scope == PlanPart::Design)
+    }
+
+    /// The plan with this step applied to `current`.
+    fn applied_to(&self, current: &Plan) -> Result<Plan, PlanError> {
+        match self.part {
+            None => Ok(self.plan.clone()),
+            Some(part) => current.with_part_of(&self.plan, part),
         }
     }
 }
@@ -215,7 +243,7 @@ impl EditorState {
         self.drag = None;
         self.draft.clear();
         self.selection = None;
-        self.edit(|current| {
+        self.record(None, |current| {
             *current = plan;
             Ok(())
         });
@@ -237,6 +265,14 @@ impl EditorState {
     ///
     /// Returns `true` if the change was accepted.
     pub fn edit(&mut self, change: impl FnOnce(&mut Plan) -> Result<(), PlanError>) -> bool {
+        self.record(Some(self.scope), change)
+    }
+
+    fn record(
+        &mut self,
+        part: Option<PlanPart>,
+        change: impl FnOnce(&mut Plan) -> Result<(), PlanError>,
+    ) -> bool {
         let before = self.plan.clone();
         match change(&mut self.plan) {
             Ok(()) => {
@@ -245,8 +281,12 @@ impl EditorState {
                     self.hidden_openings.clear();
                 }
                 if self.plan != before {
-                    self.past.push(before);
-                    self.future.clear();
+                    self.past.push(Step { part, plan: before });
+                    // A new change on this tab ends its redo; other tabs keep theirs.
+                    self.future.retain(|step| match part {
+                        Some(part) => !step.belongs_to(part),
+                        None => false,
+                    });
                 }
                 self.message = None;
                 self.keep_selection_valid();
@@ -795,8 +835,12 @@ impl EditorState {
         if let Some(drag) = self.drag.take()
             && drag.before != self.plan
         {
-            self.past.push(drag.before);
-            self.future.clear();
+            let scope = self.scope;
+            self.past.push(Step {
+                part: Some(scope),
+                plan: drag.before,
+            });
+            self.future.retain(|step| !step.belongs_to(scope));
         }
     }
 
@@ -993,35 +1037,75 @@ impl EditorState {
     // ----- history -----
 
     pub fn can_undo(&self) -> bool {
-        !self.draft.is_empty() || !self.past.is_empty()
+        (self.scope == PlanPart::Design && !self.draft.is_empty())
+            || self.past.iter().any(|step| step.belongs_to(self.scope))
     }
 
     pub fn can_redo(&self) -> bool {
-        self.draft.is_empty() && !self.future.is_empty()
+        self.draft.is_empty() && self.future.iter().any(|step| step.belongs_to(self.scope))
     }
 
-    /// While drawing, removes the last point. Otherwise reverts the last change.
+    /// While drawing, removes the last point. Otherwise reverts the last change made
+    /// on this tab.
     pub fn undo(&mut self) {
         self.message = None;
         if self.draft.pop().is_some() {
             return;
         }
-        if let Some(earlier) = self.past.pop() {
-            self.future.push(std::mem::replace(&mut self.plan, earlier));
-            self.keep_selection_valid();
+        let Some(at) = self.past.iter().rposition(|s| s.belongs_to(self.scope)) else {
+            return;
+        };
+        let step = self.past.remove(at);
+        match step.applied_to(&self.plan) {
+            Ok(earlier) => {
+                let part = step.part;
+                let current = std::mem::replace(&mut self.plan, earlier);
+                self.future.push(Step {
+                    part,
+                    plan: current,
+                });
+                self.after_history_move(&step.plan);
+            }
+            Err(error) => {
+                self.message = Some(format!("Cannot undo: {error}"));
+                self.past.insert(at, step);
+            }
         }
     }
 
-    /// Repeats the change that was just undone.
+    /// Repeats the change that was just undone on this tab.
     pub fn redo(&mut self) {
         if !self.can_redo() {
             return;
         }
-        if let Some(later) = self.future.pop() {
-            self.past.push(std::mem::replace(&mut self.plan, later));
-            self.message = None;
-            self.keep_selection_valid();
+        let Some(at) = self.future.iter().rposition(|s| s.belongs_to(self.scope)) else {
+            return;
+        };
+        let step = self.future.remove(at);
+        match step.applied_to(&self.plan) {
+            Ok(later) => {
+                let part = step.part;
+                let current = std::mem::replace(&mut self.plan, later);
+                self.past.push(Step {
+                    part,
+                    plan: current,
+                });
+                self.message = None;
+                self.after_history_move(&step.plan);
+            }
+            Err(error) => {
+                self.message = Some(format!("Cannot redo: {error}"));
+                self.future.insert(at, step);
+            }
         }
+    }
+
+    /// Housekeeping after the plan was swapped by undo or redo.
+    fn after_history_move(&mut self, other: &Plan) {
+        if other.openings().len() != self.plan.openings().len() {
+            self.hidden_openings.clear();
+        }
+        self.keep_selection_valid();
     }
 }
 

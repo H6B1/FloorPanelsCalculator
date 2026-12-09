@@ -1,7 +1,7 @@
 //! The root of the user interface: the project, the file buttons and the two
 //! screens.
 
-use floor_core::Project;
+use floor_core::{PlanPart, Project};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos::web_sys::HtmlInputElement;
@@ -170,7 +170,15 @@ pub fn App() -> impl IntoView {
     Effect::new(move |previous: Option<Screen>| {
         let now = screen.get();
         // Only the design tab can pick up the picture with the mouse.
-        editor.update(|e| e.geometry_editable = now == Screen::Plan);
+        editor.update(|e| {
+            e.geometry_editable = now == Screen::Plan;
+            // Undo and redo only touch what this tab edits.
+            e.scope = match now {
+                Screen::Existing => PlanPart::Existing,
+                Screen::New | Screen::Summary => PlanPart::New,
+                Screen::Plan => PlanPart::Design,
+            };
+        });
         if previous.is_some_and(|before| before != now) {
             editor.update(|e| {
                 e.cancel_draft();
