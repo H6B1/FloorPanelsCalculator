@@ -1112,6 +1112,12 @@ td {
 }
 
 @media print {
+  /* Keep the colours of the legend squares; browsers drop backgrounds by default. */
+  * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
   html,
   body {
     height: auto;
