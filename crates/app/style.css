@@ -1360,7 +1360,18 @@ fieldset.followed {
   align-items: stretch;
   gap: 0.5rem;
   width: min(24rem, 100%);
+  /* The cards stack in the first column; the cuts card scrolls when short of room. */
+  grid-row: 1 / span 3;
+  align-self: start;
+  max-height: 100%;
+  min-height: 0;
   pointer-events: none;
+}
+
+.cards > .cuts-card {
+  min-height: 0;
+  overflow-y: auto;
+  pointer-events: auto;
 }
 
 .cards .card h3 {
@@ -1396,18 +1407,6 @@ fieldset.followed {
 
 .shares i.buy {
   background: #d9b98c;
-}
-
-.cuts-area {
-  grid-column: 1;
-  /* Only the room below the totals cards, so the two never overlap. */
-  grid-row: 2 / span 2;
-  align-self: end;
-  min-height: 0;
-  max-height: 100%;
-  overflow-y: auto;
-  pointer-events: none;
-  width: min(24rem, 100%);
 }
 
 .cuts-card summary,

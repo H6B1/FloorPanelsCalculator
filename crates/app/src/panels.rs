@@ -248,7 +248,7 @@ fn Results(
 
     let without_reuse = view! {
         <div class="card totals-card">
-            <h3>{if reuse_used { "Without reusing" } else { "Totals" }}</h3>
+            <h3>{if reuse_used { "Without reusing" } else { "New floor" }}</h3>
             <dl class="totals">
                 <div>
                     <dt>"Packs to buy"</dt>
@@ -413,13 +413,12 @@ fn Results(
             <span class="grip" aria-hidden="true">"⇔"</span>
         </div>
         <div class="overlay">
-            <div class="cards">{with_reuse}{without_reuse}</div>
+            <div class="cards">{with_reuse}{without_reuse}{cuts}</div>
             <div class="controls">
                 <button type="button" on:click=move |_| export_open.set(true)>"Summary files…"</button>
                 <Warnings warnings open=warnings_open />
             </div>
             <ZoomButtons zoom=Callback::new(zoom) focus=Callback::new(fit) />
-            <div class="cuts-area">{cuts}</div>
         </div>
     }
 }
