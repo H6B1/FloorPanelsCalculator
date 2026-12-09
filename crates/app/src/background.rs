@@ -12,7 +12,7 @@ use leptos::web_sys::{
 use wasm_bindgen_futures::JsFuture;
 
 use crate::calculation::number;
-use crate::plan_editor::ViewBox;
+use crate::plan_editor::{EditorState, Item, Tool, ViewBox};
 use crate::preferences::prefs;
 
 /// Larger pictures are made smaller, so that the project file and the browser's
@@ -75,53 +75,16 @@ async fn load_picture(file: web_sys::File) -> Result<(String, f64), String> {
     Ok((data, height / width))
 }
 
-/// A length field of the picture: shown in the chosen unit, applied when left.
-fn length_field(
-    label: &'static str,
-    background: RwSignal<Option<Background>>,
-    get: fn(&Background) -> f64,
-    set: fn(&mut Background, f64),
-    error: RwSignal<Option<String>>,
-) -> impl IntoView {
-    let units = prefs().units;
-    view! {
-        <label>
-            <span>{label}</span>
-            <input
-                type="text"
-                inputmode="decimal"
-                prop:value=move || {
-                    background.with(|b| b.as_ref().map(|b| units.get().field(get(b))))
-                }
-                on:change=move |event| {
-                    match number(label, &event_target_value(&event)) {
-                        Ok(typed) => {
-                            error.set(None);
-                            let mm = units.get_untracked().to_mm(typed);
-                            background
-                                .update(|b| {
-                                    if let Some(b) = b {
-                                        set(b, mm);
-                                    }
-                                });
-                        }
-                        Err(message) => error.set(Some(message)),
-                    }
-                }
-            />
-            <span class="unit">{move || units.get().label()}</span>
-        </label>
-    }
-}
-
-/// The form for the picture, on the plan design tab.
+/// The toolbar button that adds a picture, or replaces the one that is there. It
+/// is a file chooser that looks like a button. The new picture is placed in the
+/// middle of what is on screen and selected, so it can be dragged by its corners.
 #[component]
-pub fn BackgroundSection(
-    background: RwSignal<Option<Background>>,
+pub fn PicturePicker(
+    editor: RwSignal<EditorState>,
     view_box: RwSignal<ViewBox>,
+    /// The button's text.
+    text: Signal<&'static str>,
 ) -> impl IntoView {
-    let error = RwSignal::new(None::<String>);
-
     let choose = move |event: leptos::ev::Event| {
         let input: HtmlInputElement = event_target(&event);
         let file = input.files().and_then(|files| files.get(0));
@@ -133,80 +96,174 @@ pub fn BackgroundSection(
         spawn_local(async move {
             match load_picture(file).await {
                 Ok((image, aspect)) => {
-                    // Placed in the middle of what is on screen.
                     let view = view_box.get_untracked();
-                    let width = view.width * START_SHARE;
                     let centre = view.centre();
-                    error.set(None);
-                    background.set(Some(Background {
-                        image,
-                        x_mm: (centre.x - width / 2.0).round(),
-                        y_mm: (centre.y - width * aspect / 2.0).round(),
-                        width_mm: width.round(),
-                        aspect,
-                        opacity: 0.5,
-                    }));
+                    editor.update(|e| {
+                        // A replacement keeps the place and width of the old one.
+                        let (x, y, width) = match &e.background {
+                            Some(old) => (old.x_mm, old.y_mm, old.width_mm),
+                            None => {
+                                let width = (view.width * START_SHARE).round();
+                                (
+                                    (centre.x - width / 2.0).round(),
+                                    (centre.y - width * aspect / 2.0).round(),
+                                    width,
+                                )
+                            }
+                        };
+                        let base = e
+                            .background
+                            .as_ref()
+                            .map_or(width, |old| old.base_width_mm.max(1.0));
+                        e.background = Some(Background {
+                            base_width_mm: base,
+                            image,
+                            x_mm: x,
+                            y_mm: y,
+                            width_mm: width,
+                            aspect,
+                            opacity: e.background.as_ref().map_or(0.5, |old| old.opacity),
+                        });
+                        e.message = None;
+                        e.selection = Some(Item::Background);
+                        e.tool = Tool::Select;
+                    });
                 }
-                Err(message) => error.set(Some(message)),
+                Err(message) => editor.update(|e| e.message = Some(message)),
             }
         });
     };
-
     view! {
-        <fieldset class="background-section">
-            <legend>"Background picture"</legend>
-            <label class="file">
-                {move || if background.with(Option::is_some) { "Change picture" } else { "Add picture" }}
-                <input type="file" accept="image/*" on:change=choose />
-            </label>
-            {move || {
-                background
-                    .with(Option::is_some)
-                    .then(|| {
-                        view! {
-                            {length_field("Width", background, |b| b.width_mm, |b, v| {
-                                if v > 0.0 {
-                                    b.width_mm = v;
-                                }
-                            }, error)}
-                            {length_field("Left", background, |b| b.x_mm, |b, v| b.x_mm = v, error)}
-                            {length_field("Top", background, |b| b.y_mm, |b, v| b.y_mm = v, error)}
-                            <label>
-                                <span>"Opacity"</span>
-                                <input
-                                    type="range"
-                                    min="5"
-                                    max="100"
-                                    prop:value=move || {
-                                        background
-                                            .with(|b| b.as_ref().map_or(50.0, |b| (b.opacity * 100.0).round()))
-                                            .to_string()
+        <label class="file button-like" title="Add a top view of the floor to trace the walls from">
+            {move || text.get()}
+            <input type="file" accept="image/*" on:change=choose />
+        </label>
+    }
+}
+
+/// A length field of the picture: shown in the chosen unit, applied when left.
+fn length_field(
+    label: &'static str,
+    editor: RwSignal<EditorState>,
+    get: fn(&Background) -> f64,
+    set: fn(&mut Background, f64),
+) -> impl IntoView {
+    let units = prefs().units;
+    view! {
+        <label>
+            <span>{label}</span>
+            <input
+                type="text"
+                inputmode="decimal"
+                prop:value=move || {
+                    editor
+                        .with(|e| e.background.as_ref().map(|b| units.get().field(get(b))))
+                }
+                on:change=move |event| {
+                    match number(label, &event_target_value(&event)) {
+                        Ok(typed) => {
+                            let mm = units.get_untracked().to_mm(typed);
+                            editor
+                                .update(|e| {
+                                    e.message = None;
+                                    if let Some(b) = &mut e.background {
+                                        set(b, mm);
                                     }
-                                    on:input=move |event| {
-                                        if let Ok(percent) = event_target_value(&event).parse::<f64>() {
-                                            background
-                                                .update(|b| {
-                                                    if let Some(b) = b {
-                                                        b.opacity = (percent / 100.0).clamp(0.05, 1.0);
-                                                    }
-                                                });
-                                        }
-                                    }
-                                />
-                            </label>
-                            <div class="buttons">
-                                <button type="button" on:click=move |_| background.set(None)>
-                                    "Remove picture"
-                                </button>
-                            </div>
+                                });
                         }
-                    })
-            }}
-            <p class="error">{move || error.get()}</p>
+                        Err(message) => editor.update(|e| e.message = Some(message)),
+                    }
+                }
+            />
+            <span class="unit">{move || units.get().label()}</span>
+        </label>
+    }
+}
+
+/// The details of the selected picture.
+#[component]
+pub fn PictureProperties(
+    editor: RwSignal<EditorState>,
+    view_box: RwSignal<ViewBox>,
+) -> impl IntoView {
+    view! {
+        <fieldset>
+            <legend>"Background picture"</legend>
+            <label>
+                <span>"Size"</span>
+                <input
+                    type="text"
+                    inputmode="decimal"
+                    prop:value=move || {
+                        editor
+                            .with(|e| {
+                                e.background.as_ref().map(|b| format!("{:.0}", b.scale_percent()))
+                            })
+                    }
+                    on:change=move |event| {
+                        match number("Size", &event_target_value(&event)) {
+                            Ok(percent) if percent >= 1.0 => {
+                                editor
+                                    .update(|e| {
+                                        e.message = None;
+                                        if let Some(b) = &mut e.background {
+                                            b.set_scale_percent(percent);
+                                        }
+                                    });
+                            }
+                            _ => editor
+                                .update(|e| {
+                                    e.message = Some(String::from("The size must be 1 % or more."));
+                                }),
+                        }
+                    }
+                />
+                <span class="unit">"%"</span>
+            </label>
+            <p class="hint">"100 % is the size it had when you added it."</p>
+            {length_field("Width on plan", editor, |b| b.width_mm, |b, v| {
+                if v > 0.0 {
+                    b.width_mm = v;
+                }
+            })}
+            {length_field("Left", editor, |b| b.x_mm, |b, v| b.x_mm = v)}
+            {length_field("Top", editor, |b| b.y_mm, |b, v| b.y_mm = v)}
+            <label>
+                <span>"Opacity"</span>
+                <input
+                    type="range"
+                    min="5"
+                    max="100"
+                    prop:value=move || {
+                        editor
+                            .with(|e| {
+                                e.background.as_ref().map_or(50.0, |b| (b.opacity * 100.0).round())
+                            })
+                            .to_string()
+                    }
+                    on:input=move |event| {
+                        if let Ok(percent) = event_target_value(&event).parse::<f64>() {
+                            editor
+                                .update(|e| {
+                                    if let Some(b) = &mut e.background {
+                                        b.opacity = (percent / 100.0).clamp(0.05, 1.0);
+                                    }
+                                });
+                        }
+                    }
+                />
+            </label>
+            <div class="buttons">
+                <PicturePicker editor view_box text=Signal::derive(|| "Replace picture") />
+                <button type="button" on:click=move |_| editor.update(EditorState::delete_selected)>
+                    "Remove picture"
+                </button>
+            </div>
             <small>
-                "A top view of the floor (a scan, photo or drawing). Set its width to a length "
-                "you know, move it into place and trace the walls on top. It is saved in "
-                "the project file but plays no part in the calculation."
+                "Drag the picture to move it. With the picture selected, drag a corner to "
+                "resize it (hold Shift for millimetres). Set the width to a length you know, "
+                "then trace the walls on top. It is saved in the project file and plays no "
+                "part in the calculation."
             </small>
         </fieldset>
     }

@@ -182,6 +182,7 @@ fn picture() -> Background {
         y_mm: 250.0,
         width_mm: 12_000.0,
         aspect: 0.75,
+        base_width_mm: 6_000.0,
         opacity: 0.4,
     }
 }
@@ -226,4 +227,20 @@ fn a_background_that_is_not_a_picture_or_has_bad_numbers_is_refused() {
         };
         assert!(Project::from_json(&file.to_json()).is_err());
     }
+}
+
+#[test]
+fn the_size_of_a_picture_is_a_percentage_of_the_size_when_it_was_added() {
+    let mut background = picture();
+    assert_eq!(background.scale_percent(), 200.0);
+
+    background.set_scale_percent(50.0);
+
+    assert_eq!(background.width_mm, 3_000.0);
+    // A file without the base width counts the current width as 100 %.
+    let old = Background {
+        base_width_mm: 0.0,
+        ..picture()
+    };
+    assert_eq!(old.scale_percent(), 100.0);
 }

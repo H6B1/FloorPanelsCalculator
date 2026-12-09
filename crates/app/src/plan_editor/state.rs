@@ -4,10 +4,12 @@
 //! draws it. That way every behaviour can be tested with `cargo test`.
 
 use floor_core::{
-    DEFAULT_THICKNESS_MM, ExistingFloor, Floor, InnerWall, MIN_WALL_MM, Opening, OpeningKind, Plan,
-    PlanError, Point, Settings, WallRef, distance_to_segment, lay_existing, regions,
+    Background, DEFAULT_THICKNESS_MM, ExistingFloor, Floor, InnerWall, MIN_WALL_MM, Opening,
+    OpeningKind, Plan, PlanError, Point, Settings, WallRef, distance_to_segment, lay_existing,
+    regions,
 };
 
+use super::picture;
 use super::snap::{align_shift, directions_of, polar, round_angle, snap, snap_with};
 
 /// What a click on the plan does.
@@ -44,6 +46,8 @@ pub enum Item {
     Floor(usize),
     /// A floor that is laid today.
     Existing(usize),
+    /// The picture under the plan.
+    Background,
 }
 
 /// The two ends of an inner wall.
@@ -60,6 +64,10 @@ pub enum Handle {
     InnerEnd(usize, End),
     Opening(usize),
     Wall(WallRef),
+    /// The whole picture under the plan.
+    Picture,
+    /// One corner of the picture (see `picture::corners`).
+    PictureCorner(usize),
 }
 
 impl Handle {
@@ -70,6 +78,7 @@ impl Handle {
             Self::InnerEnd(wall, _) => Item::Wall(WallRef::Inner(wall)),
             Self::Opening(opening) => Item::Opening(opening),
             Self::Wall(wall) => Item::Wall(wall),
+            Self::Picture | Self::PictureCorner(_) => Item::Background,
         }
     }
 }
@@ -110,6 +119,8 @@ struct Drag {
     /// The plan before dragging. Each mouse move starts again from it, so that
     /// small errors do not add up.
     before: Plan,
+    /// The picture before dragging, for the same reason.
+    before_picture: Option<Background>,
 }
 
 /// Where an opening of `width` goes when the mouse is `along` millimetres from
@@ -149,6 +160,10 @@ pub struct EditorState {
     pub selection: Option<Item>,
     /// Explains why the last action was refused.
     pub message: Option<String>,
+    /// The picture under the plan. It has no undo.
+    pub background: Option<Background>,
+    /// Whether the mouse can pick the picture up (only on the design tab).
+    pub picture_pickable: bool,
     /// Earlier plans, newest last.
     past: Vec<Plan>,
     /// Undone plans, for redo.
@@ -164,6 +179,8 @@ impl Default for EditorState {
             tool: Tool::Select,
             selection: None,
             message: None,
+            background: None,
+            picture_pickable: false,
             past: Vec::new(),
             future: Vec::new(),
             drag: None,
@@ -244,6 +261,7 @@ impl EditorState {
             Some(Item::Region(region)) => region < regions(plan).len(),
             Some(Item::Floor(floor)) => floor < plan.floors().len(),
             Some(Item::Existing(floor)) => floor < plan.existing().len(),
+            Some(Item::Background) => self.background.is_some(),
         };
         if !exists {
             self.selection = None;
@@ -516,6 +534,15 @@ impl EditorState {
     pub fn handle_at(&self, point: Point, tolerance: f64) -> Option<Handle> {
         let near = |p: Point| p.distance(point) <= tolerance;
 
+        // The grips of a selected picture come first.
+        if self.picture_pickable
+            && self.selection == Some(Item::Background)
+            && let Some(picture) = &self.background
+            && let Some(grip) = picture::corners(picture).iter().position(|&c| near(c))
+        {
+            return Some(Handle::PictureCorner(grip));
+        }
+
         let corner = self
             .plan
             .outline()
@@ -547,8 +574,16 @@ impl EditorState {
             }
         }
 
-        let hit = self.plan.nearest_wall(point, tolerance)?;
-        Some(Handle::Wall(hit.host))
+        if let Some(hit) = self.plan.nearest_wall(point, tolerance) {
+            return Some(Handle::Wall(hit.host));
+        }
+
+        // The picture is behind everything. Inside a region a click selects the
+        // region, unless the picture is already selected.
+        let picture = self.background.as_ref().filter(|_| self.picture_pickable)?;
+        let picked = self.selection == Some(Item::Background)
+            || !regions(&self.plan).iter().any(|r| r.contains(point));
+        (picked && picture::contains(picture, point)).then_some(Handle::Picture)
     }
 
     /// The thing being dragged right now.
@@ -564,6 +599,7 @@ impl EditorState {
             handle,
             grabbed_at: point,
             before: self.plan.clone(),
+            before_picture: self.background.clone(),
         });
         self.selection = match &self.drag {
             Some(drag) => Some(drag.handle.item()),
@@ -581,6 +617,28 @@ impl EditorState {
             return;
         };
         let mut plan = drag.before.clone();
+        if let (Some(before), true) = (
+            &drag.before_picture,
+            matches!(drag.handle, Handle::Picture | Handle::PictureCorner(_)),
+        ) {
+            let step = if free { 1.0 } else { 10.0 };
+            let round = |value: f64| (value / step).round() * step;
+            self.background = Some(match drag.handle {
+                Handle::PictureCorner(corner) => {
+                    let mut resized = picture::resized(before, corner, point);
+                    resized.width_mm = round(resized.width_mm).max(step);
+                    resized.x_mm = round(resized.x_mm);
+                    resized.y_mm = round(resized.y_mm);
+                    resized
+                }
+                _ => picture::moved(
+                    before,
+                    round(point.x - drag.grabbed_at.x),
+                    round(point.y - drag.grabbed_at.y),
+                ),
+            });
+            return;
+        }
         let result = match drag.handle {
             Handle::Corner(corner) => {
                 // Every other corner can attract the dragged one.
@@ -649,6 +707,7 @@ impl EditorState {
                     },
                 )
             }
+            Handle::Picture | Handle::PictureCorner(_) => return,
             Handle::Opening(index) => {
                 let old = drag.before.openings()[index];
                 // Away from all walls, the door stays where it last was.
@@ -766,6 +825,10 @@ impl EditorState {
             }
             Some(Item::Existing(floor)) => {
                 self.edit(|plan| plan.remove_existing(floor));
+            }
+            Some(Item::Background) => {
+                self.background = None;
+                self.selection = None;
             }
             Some(Item::Region(_)) | None => {}
         }

@@ -1174,3 +1174,28 @@ td {
   flex: 1;
   min-width: 0;
 }
+
+/* The selected background picture: a frame with a grip on each corner. */
+.canvas .picture-frame {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-dasharray: 6 4;
+  pointer-events: none;
+}
+
+.canvas .picture-grip {
+  fill: #fff;
+  stroke: var(--accent);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.button-like {
+  display: inline-block;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: ButtonFace;
+  cursor: pointer;
+}

@@ -40,6 +40,11 @@ pub struct Background {
     pub width_mm: f64,
     /// Height divided by width of the picture.
     pub aspect: f64,
+    /// The width the picture had when it was added. The size is shown as a
+    /// percentage of it, because a picture has no real length of its own. 0 (a
+    /// file without it) means the current width.
+    #[serde(default)]
+    pub base_width_mm: f64,
     /// 0 (invisible) to 1 (solid).
     pub opacity: f64,
 }
@@ -48,6 +53,24 @@ impl Background {
     /// Height on the plan, in millimetres.
     pub fn height_mm(&self) -> f64 {
         self.width_mm * self.aspect
+    }
+
+    /// The size as a percentage of the size when added (100 = as added).
+    pub fn scale_percent(&self) -> f64 {
+        let base = if self.base_width_mm > 0.0 {
+            self.base_width_mm
+        } else {
+            self.width_mm
+        };
+        self.width_mm / base * 100.0
+    }
+
+    /// Sets the size as a percentage of the size when added.
+    pub fn set_scale_percent(&mut self, percent: f64) {
+        if self.base_width_mm <= 0.0 {
+            self.base_width_mm = self.width_mm;
+        }
+        self.width_mm = self.base_width_mm * percent / 100.0;
     }
 
     /// True if the numbers can be drawn: finite, a real size, opacity from 0 to 1.
@@ -63,6 +86,7 @@ impl Background {
         .all(|n| n.is_finite())
             && self.width_mm > 0.0
             && self.aspect > 0.0
+            && self.base_width_mm >= 0.0
             && (0.0..=1.0).contains(&self.opacity)
             && self.image.starts_with("data:image/")
     }

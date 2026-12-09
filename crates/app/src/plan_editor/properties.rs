@@ -14,6 +14,7 @@ use pattern_kind::pattern_kind_section;
 use super::EditorMode;
 use super::snap::{polar, round_angle};
 use super::state::{EditorState, Item, Tool};
+use super::view::ViewBox;
 use crate::calculation::{number, number_list, trimmed, whole_number};
 use crate::field::{Field, LengthField};
 use crate::preferences::prefs;
@@ -169,6 +170,7 @@ pub fn Properties(
     double_window: RwSignal<bool>,
     settings: Signal<Settings>,
     mode: EditorMode,
+    view_box: RwSignal<ViewBox>,
 ) -> impl IntoView {
     // Rebuilt when the tool, the selection or the plan changes.
     let units = prefs().units;
@@ -229,6 +231,13 @@ pub fn Properties(
                 }
                 Some(Item::Existing(floor)) => {
                     existing::existing_properties(editor, &plan, floor).into_any()
+                }
+                Some(Item::Background) => {
+                    crate::background::PictureProperties(crate::background::PicturePropertiesProps {
+                        editor,
+                        view_box,
+                    })
+                    .into_any()
                 }
             }
         }}

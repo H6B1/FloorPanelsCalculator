@@ -10,6 +10,7 @@ use leptos::{ev, svg};
 use super::EditorMode;
 use super::floor_marker::marker;
 use super::labels::{Text, declutter, outside, upright};
+use super::picture;
 use super::snap::{angle, directions_of, guide_lines, round_angle, snap_with};
 use super::state::{EditorState, Handle, Item, Tool, ToolInput};
 use super::view::ViewBox;
@@ -32,8 +33,6 @@ pub fn Canvas(
     mode: EditorMode,
     /// Whether the tab is on screen. Hidden drawings cannot be measured.
     visible: Signal<bool>,
-    /// The picture under the plan.
-    background: RwSignal<Option<Background>>,
 ) -> impl IntoView {
     // A reference to the SVG element, to ask the browser where it is on screen.
     let element = NodeRef::<svg::Svg>::new();
@@ -219,7 +218,11 @@ pub fn Canvas(
                 width=move || view_box.get().width
                 height=move || view_box.get().height()
             />
-            {move || background.with(|b| b.as_ref().map(draw_background))}
+            {move || editor.with(|e| e.background.as_ref().map(draw_background))}
+            {move || {
+                let view = view_box.get();
+                editor.with(|e| draw_picture_grips(e, view))
+            }}
             {move || {
                 let view = view_box.get();
                 let units = prefs().units.get();
@@ -557,6 +560,34 @@ fn draw_planned(editor: &EditorState, settings: &Settings) -> Option<impl IntoVi
     Some(floors)
 }
 
+/// The frame and the four corner grips of the selected picture.
+fn draw_picture_grips(editor: &EditorState, view: ViewBox) -> Option<impl IntoView + use<>> {
+    let picture = editor.background.as_ref()?;
+    (editor.selection == Some(Item::Background)).then(|| {
+        let corners = picture::corners(picture);
+        let size = view.text_size() * 0.9;
+        let frame = point_list(&corners);
+        let grips = corners
+            .iter()
+            .map(|c| {
+                view! {
+                    <rect
+                        class="picture-grip"
+                        x=c.x - size
+                        y=c.y - size
+                        width=size * 2.0
+                        height=size * 2.0
+                    />
+                }
+            })
+            .collect_view();
+        view! {
+            <polygon class="picture-frame" points=frame />
+            {grips}
+        }
+    })
+}
+
 /// The picture under the plan.
 fn draw_background(background: &Background) -> impl IntoView + use<> {
     view! {
@@ -629,6 +660,7 @@ fn draw_selection(
                     let wall = plan.inner_walls().get(index)?;
                     Some(line(wall.start, wall.end, "hover"))
                 }
+                Handle::Picture | Handle::PictureCorner(_) => None,
                 Handle::Opening(index) => {
                     let opening = plan.openings().get(index)?;
                     let wall = plan.wall(opening.host)?;

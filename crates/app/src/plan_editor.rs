@@ -14,15 +14,16 @@ mod floor_marker;
 mod labels;
 mod outliner;
 mod pattern_editor;
+mod picture;
 mod properties;
 mod snap;
 mod state;
 mod view;
 
-use floor_core::{Background, OpeningKind, Settings};
+use floor_core::{OpeningKind, Settings};
 use leptos::prelude::*;
 
-use crate::background::BackgroundSection;
+use crate::background::PicturePicker;
 use crate::calculation::number;
 use crate::panels::{Form, RulesForm};
 use crate::zoom_buttons::ZoomButtons;
@@ -30,7 +31,7 @@ use canvas::Canvas;
 use outliner::Outliner;
 use properties::Properties;
 use state::ToolInput;
-pub use state::{EditorState, Tool};
+pub use state::{EditorState, Item, Tool};
 pub use view::ViewBox;
 
 /// What the three drawing tabs are for. They share one plan and one undo history,
@@ -55,8 +56,6 @@ pub fn PlanEditor(
     mode: EditorMode,
     /// Whether this tab is the one on screen.
     visible: Signal<bool>,
-    /// The picture under the plan.
-    background: RwSignal<Option<Background>>,
     /// The rules form, shown on the tab of the new floor.
     form: Form,
 ) -> impl IntoView {
@@ -141,6 +140,17 @@ pub fn PlanEditor(
                             {tool_button(Tool::Wall, "Inner wall")}
                             {tool_button(Tool::Opening(OpeningKind::Door), "Door")}
                             {tool_button(Tool::Opening(OpeningKind::Window), "Window")}
+                            <PicturePicker
+                                editor
+                                view_box
+                                text=Signal::derive(move || {
+                                    if editor.with(|e| e.background.is_some()) {
+                                        "🖼 Change picture"
+                                    } else {
+                                        "🖼 Picture"
+                                    }
+                                })
+                            />
                         }
                     })}
                 {(mode == EditorMode::Existing)
@@ -179,11 +189,10 @@ pub fn PlanEditor(
             </div>
             <aside class="outliner">
                 <Outliner editor mode />
-                {(mode == EditorMode::Design).then(|| view! { <BackgroundSection background view_box /> })}
                 {(mode == EditorMode::New).then(|| view! { <RulesForm form /> })}
             </aside>
             <div class="canvas-area">
-                <Canvas editor view_box tool_input settings mode visible background />
+                <Canvas editor view_box tool_input settings mode visible />
                 <ZoomButtons zoom=Callback::new(zoom) focus=Callback::new(fit) />
             </div>
             <aside class="properties">
@@ -196,6 +205,7 @@ pub fn PlanEditor(
                     double_window
                     settings
                     mode
+                    view_box
                 />
             </aside>
         </div>

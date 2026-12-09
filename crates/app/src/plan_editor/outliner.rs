@@ -48,7 +48,8 @@ fn group_title(open: RwSignal<bool>, title: &'static str, count: usize) -> impl 
 #[component]
 pub fn Outliner(editor: RwSignal<EditorState>, mode: EditorMode) -> impl IntoView {
     // Rebuilt when the plan or the selection changes.
-    let shown = Memo::new(move |_| editor.with(|e| (e.plan.clone(), e.selection)));
+    let shown =
+        Memo::new(move |_| editor.with(|e| (e.plan.clone(), e.selection, e.background.is_some())));
     // Which groups are open. Kept here, so folding survives the rebuilds above.
     let outline_open = RwSignal::new(true);
     let walls_open = RwSignal::new(true);
@@ -57,13 +58,27 @@ pub fn Outliner(editor: RwSignal<EditorState>, mode: EditorMode) -> impl IntoVie
     let regions_open = RwSignal::new(true);
     let floors_open = RwSignal::new(true);
     let existing_open = RwSignal::new(true);
+    let picture_open = RwSignal::new(true);
 
     view! {
         <h2>"Objects"</h2>
         {move || {
-            let (plan, selected) = shown.get();
+            let (plan, selected, has_picture) = shown.get();
+            let picture = (mode == EditorMode::Design && has_picture)
+                .then(|| {
+                    view! {
+                        {group_title(picture_open, "Picture", 1)}
+                        <div class="group" hidden=move || !picture_open.get()>
+                            {row(editor, Item::Background, String::from("Background picture"), selected, None)}
+                        </div>
+                    }
+                });
             if plan.outline().is_empty() {
-                return view! { <p class="hint">"Nothing yet. Draw the outline first."</p> }.into_any();
+                return view! {
+                    <p class="hint">"Nothing yet. Draw the outline first."</p>
+                    {picture}
+                }
+                    .into_any();
             }
             let corners = (0..plan.outline().len())
                 .map(|index| {
@@ -147,6 +162,7 @@ pub fn Outliner(editor: RwSignal<EditorState>, mode: EditorMode) -> impl IntoVie
             let planned = mode == EditorMode::New;
             let laid = mode == EditorMode::Existing;
             view! {
+                {picture}
                 {design
                     .then(|| {
                         view! {

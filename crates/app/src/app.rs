@@ -58,8 +58,11 @@ pub fn App() -> impl IntoView {
     notice.set(problem);
 
     let form = Form::new(FormValues::from_settings(&start.settings));
-    let background = RwSignal::new(start.background.clone());
-    let editor = RwSignal::new(EditorState::with_plan(start.plan));
+    let editor = RwSignal::new({
+        let mut state = EditorState::with_plan(start.plan);
+        state.background = start.background.clone();
+        state
+    });
     let view_box = RwSignal::new(ViewBox::fit(
         &editor.with_untracked(EditorState::snap_points),
         0.7,
@@ -71,26 +74,42 @@ pub fn App() -> impl IntoView {
     let start_settings = start.settings;
     let project = Memo::new(move |previous: Option<&Project>| Project {
         plan: plan.get(),
-        background: background.get(),
+        background: editor.with(|e| e.background.clone()),
         settings: form.values().to_settings().unwrap_or_else(|_| {
             previous.map_or_else(|| start_settings.clone(), |p| p.settings.clone())
         }),
     });
     // An "effect" runs again whenever a signal it reads changes: this saves
     // every change automatically.
+    // Saving waits a moment, so that dragging a large picture does not write the
+    // whole project on every mouse move.
+    let save_waiting = RwSignal::new(false);
     Effect::new(move |_| {
-        if !project.with(storage::save) {
-            notice.set(Some(String::from(
-                "This browser does not allow saving. Use \"Save to file\".",
-            )));
+        project.track();
+        if save_waiting.get_untracked() {
+            return;
         }
+        save_waiting.set(true);
+        set_timeout(
+            move || {
+                save_waiting.set(false);
+                if !project.with_untracked(storage::save) {
+                    notice.set(Some(String::from(
+                        "This browser does not allow saving. Use \"Save to file\".",
+                    )));
+                }
+            },
+            std::time::Duration::from_millis(400),
+        );
     });
 
     // Replaces everything with another project.
     let show_project = move |new: Project| {
         form.set(FormValues::from_settings(&new.settings));
-        background.set(new.background);
-        editor.update(|e| e.replace_plan(new.plan));
+        editor.update(|e| {
+            e.background = new.background;
+            e.replace_plan(new.plan);
+        });
         let points = editor.with_untracked(EditorState::snap_points);
         let aspect = view_box.with_untracked(|v| v.aspect);
         view_box.set(ViewBox::fit(&points, aspect));
@@ -142,6 +161,8 @@ pub fn App() -> impl IntoView {
     // Another tab has other tools and lists, so what was being done is put away.
     Effect::new(move |previous: Option<Screen>| {
         let now = screen.get();
+        // Only the design tab can pick up the picture with the mouse.
+        editor.update(|e| e.picture_pickable = now == Screen::Plan);
         if previous.is_some_and(|before| before != now) {
             editor.update(|e| {
                 e.cancel_draft();
@@ -198,7 +219,6 @@ pub fn App() -> impl IntoView {
                                 settings=rules
                                 mode
                                 visible=Signal::derive(move || screen.get() == this)
-                                background
                                 form
                             />
                         </section>

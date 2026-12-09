@@ -1,6 +1,6 @@
 //! Using the editor: drawing the outline, inner walls, doors, dragging, undoing.
 
-use floor_core::OpeningKind;
+use floor_core::{Background, OpeningKind};
 
 use super::*;
 
@@ -823,4 +823,74 @@ fn deleting_an_existing_floor_removes_it() {
     editor.add_existing();
     editor.delete_selected();
     assert!(editor.plan.existing().is_empty());
+}
+
+// ----- the background picture -----
+
+fn with_picture() -> EditorState {
+    let mut editor = with_outline();
+    editor.picture_pickable = true;
+    editor.background = Some(Background {
+        image: String::from("data:image/png;base64,AAAA"),
+        x_mm: -3000.0,
+        y_mm: -3000.0,
+        width_mm: 20_000.0,
+        aspect: 0.5,
+        base_width_mm: 20_000.0,
+        opacity: 0.5,
+    });
+    editor
+}
+
+#[test]
+fn a_click_on_the_picture_outside_the_rooms_selects_it_and_dragging_moves_it() {
+    let mut editor = with_picture();
+    // The outline is small; (-1000, -1000) is on the picture but outside any region.
+    drag(&mut editor, (-1000.0, -1000.0), (-500.0, -800.0));
+
+    assert_eq!(editor.selection, Some(Item::Background));
+    let picture = editor.background.unwrap();
+    assert_eq!((picture.x_mm, picture.y_mm), (-2500.0, -2800.0));
+}
+
+#[test]
+fn a_click_inside_a_room_still_selects_the_region_not_the_picture() {
+    let mut editor = with_picture();
+    editor.begin_drag(Point::new(1000.0, 1000.0), 50.0);
+
+    assert!(matches!(editor.selection, Some(Item::Region(_))));
+}
+
+#[test]
+fn dragging_a_corner_of_the_selected_picture_resizes_it_in_proportion() {
+    let mut editor = with_picture();
+    editor.selection = Some(Item::Background);
+    // The bottom right corner is at (17000, 7000).
+    drag(&mut editor, (17_000.0, 7_000.0), (27_000.0, 7_000.0));
+
+    let picture = editor.background.unwrap();
+    assert_eq!(picture.width_mm, 30_000.0);
+    assert_eq!(picture.aspect, 0.5);
+    assert_eq!((picture.x_mm, picture.y_mm), (-3000.0, -3000.0));
+}
+
+#[test]
+fn the_picture_cannot_be_picked_up_on_the_other_tabs() {
+    let mut editor = with_picture();
+    editor.picture_pickable = false;
+    drag(&mut editor, (-1000.0, -1000.0), (-500.0, -800.0));
+
+    assert_eq!(editor.selection, None);
+    assert_eq!(editor.background.unwrap().x_mm, -3000.0);
+}
+
+#[test]
+fn delete_removes_the_selected_picture() {
+    let mut editor = with_picture();
+    editor.selection = Some(Item::Background);
+
+    editor.delete_selected();
+
+    assert!(editor.background.is_none());
+    assert_eq!(editor.selection, None);
 }
