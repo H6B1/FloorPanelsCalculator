@@ -132,12 +132,6 @@ pub struct Opening {
     /// A window with two sashes that meet in the middle (drawn with two swings).
     #[serde(default)]
     pub double: bool,
-    /// The floor on side A continues under the door.
-    #[serde(default)]
-    pub floor_side_a: bool,
-    /// The floor on side B continues under the door.
-    #[serde(default)]
-    pub floor_side_b: bool,
 }
 
 /// The quarter circle that a door or window sweeps while opening, as drawn on
@@ -602,6 +596,30 @@ impl Plan {
             return Err(PlanError::NotFound);
         }
         self.change_keeping_openings(|plan| plan.inner_walls[index] = wall)
+    }
+
+    /// Gives an inner wall a new length, keeping its direction. The end moves; if
+    /// that would put it outside the outline, the start moves instead (the end stays
+    /// where it is). Only if neither fits is the change refused.
+    pub fn resize_inner_wall(&mut self, index: usize, length: f64) -> Result<(), PlanError> {
+        let wall = *self.inner_walls.get(index).ok_or(PlanError::NotFound)?;
+        let old = wall.start.distance(wall.end);
+        if !length.is_finite() || old <= 0.0 {
+            return Err(PlanError::InvalidNumber);
+        }
+        let (dx, dy) = (
+            (wall.end.x - wall.start.x) / old,
+            (wall.end.y - wall.start.y) / old,
+        );
+        let end = Point::new(wall.start.x + dx * length, wall.start.y + dy * length).tidy();
+        let moved_end = InnerWall { end, ..wall };
+        match self.set_inner_wall(index, moved_end) {
+            Err(PlanError::WallOutside) => {
+                let start = Point::new(wall.end.x - dx * length, wall.end.y - dy * length).tidy();
+                self.set_inner_wall(index, InnerWall { start, ..wall })
+            }
+            other => other,
+        }
     }
 
     /// Removes an inner wall together with its doors and windows.

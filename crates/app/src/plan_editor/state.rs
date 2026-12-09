@@ -490,8 +490,6 @@ impl EditorState {
             flip_hinge: false,
             opens_out: false,
             double: kind == OpeningKind::Window && input.double,
-            floor_side_a: false,
-            floor_side_b: false,
         })
     }
 

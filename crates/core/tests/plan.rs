@@ -28,8 +28,6 @@ fn door(host: WallRef, offset_mm: f64, width_mm: f64) -> Opening {
         flip_hinge: false,
         opens_out: false,
         double: false,
-        floor_side_a: false,
-        floor_side_b: false,
     }
 }
 
@@ -524,4 +522,33 @@ fn coordinates_are_never_negative_zero() {
     let corner = Point::new(-0.0001, 0.0).tidy();
 
     assert!(corner.x.is_sign_positive(), "{}", corner.x);
+}
+
+#[test]
+fn a_longer_inner_wall_grows_the_other_way_when_the_end_would_leave_the_outline() {
+    let mut plan = plan();
+    plan.add_inner_wall(wall_between((2000.0, 1000.0), (2000.0, 3000.0)))
+        .unwrap();
+
+    // 2500 mm long from y = 1000 would end at 3500, below the outline's edge at
+    // 3000, so the start moves up instead.
+    plan.resize_inner_wall(0, 2500.0).unwrap();
+
+    let wall = plan.inner_walls()[0];
+    assert_eq!(wall.end, Point::new(2000.0, 3000.0));
+    assert_eq!(wall.start, Point::new(2000.0, 500.0));
+}
+
+#[test]
+fn an_inner_wall_that_fits_nowhere_is_refused_when_resized() {
+    let mut plan = plan();
+    plan.add_inner_wall(wall_between((2000.0, 1000.0), (2000.0, 3000.0)))
+        .unwrap();
+    let before = plan.clone();
+
+    assert_eq!(
+        plan.resize_inner_wall(0, 9000.0),
+        Err(PlanError::WallOutside)
+    );
+    assert_eq!(plan, before);
 }

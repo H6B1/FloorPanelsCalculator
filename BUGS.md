@@ -1,3 +1,16 @@
 # BUGS LIST:
+No open bugs. Fixed (4 Dec 2026): door floor is automatic (one floor: whole strip, two floors: split at the
+middle of the wall; the A/B checkboxes are gone); inner wall ends up to 10 mm short of a wall or the outline
+now count as attached, so no gap loses area; typing an inner wall length that leaves the outline moves the
+other end instead.
 
-No open bugs.
+# UPDATE REQUIREMENTS:
+- user might want final result to be printed or saved in humand readable PDF (user could choose using chechbox: preview, panels and price, cuts? )
+- summary as a popup with buttons for downloading json and printable result
+- i am considering replacing edit background from grid to dots
+- Add custom names to regions
+
+# TODO:
+- cuts list is very long maybe it should be presented differently
+- implemnt nice UI
+- add dropdown in top right corner - i think there should be reporitng bugs, contacts, setting and so on

@@ -27,8 +27,6 @@ fn project() -> Project {
         flip_hinge: false,
         opens_out: false,
         double: false,
-        floor_side_a: true,
-        floor_side_b: false,
     })
     .unwrap();
     let mut floor = Floor::new("Floor 1");
@@ -142,24 +140,24 @@ fn a_negative_price_is_rejected() {
 }
 
 #[test]
-fn doors_saved_without_swing_or_floor_settings_get_the_normal_ones() {
-    // A file written before these settings existed does not contain them.
+fn doors_saved_without_swing_settings_get_the_normal_ones() {
+    // A file written before these settings existed does not contain them. Files
+    // with the old `floor_side_a` and `floor_side_b` fields still load.
     let older: String = project()
         .to_json()
         .lines()
-        .filter(|line| {
-            !["flip_hinge", "opens_out", "floor_side_b"]
-                .iter()
-                .any(|name| line.contains(name))
-        })
-        // The last field of the door is now `floor_side_a`, with no comma.
-        .map(|line| line.replace("\"floor_side_a\": true,", "\"floor_side_a\": true"))
+        .filter(|line| !["flip_hinge", "opens_out"].iter().any(|n| line.contains(n)))
         .collect();
 
     let loaded = Project::from_json(&older).unwrap();
     let door = loaded.plan.openings()[0];
-    assert!(!door.flip_hinge && !door.opens_out && !door.floor_side_b);
-    assert!(door.floor_side_a);
+    assert!(!door.flip_hinge && !door.opens_out);
+
+    let old_fields = project().to_json().replace(
+        "\"double\": false",
+        "\"double\": false, \"floor_side_a\": true, \"floor_side_b\": false",
+    );
+    assert!(Project::from_json(&old_fields).is_ok());
 }
 
 #[test]

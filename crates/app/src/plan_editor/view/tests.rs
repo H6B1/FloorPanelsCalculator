@@ -8,6 +8,7 @@ fn view() -> ViewBox {
         y: 0.0,
         width: 10_000.0,
         aspect: 0.7,
+        pixels: 1_000.0,
     }
 }
 
@@ -89,4 +90,14 @@ fn more_space_makes_the_view_larger_around_the_same_middle() {
 
     assert_eq!(roomy.centre(), tight.centre());
     assert_eq!(roomy.width, tight.width * 1.5);
+}
+
+#[test]
+fn text_keeps_its_size_on_screen_when_the_window_is_small() {
+    let mut small = view();
+    small.set_pixels(500.0);
+
+    // Half as many pixels for the same part of the plan: the text is twice as
+    // large on the plan, so it is as large on screen.
+    assert_eq!(small.text_size(), view().text_size() * 2.0);
 }

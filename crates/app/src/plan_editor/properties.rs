@@ -575,10 +575,8 @@ fn inner_wall_properties(
                 String::from("Length"),
                 length,
                 "mm",
-                move |plan, typed| {
-                    let end = polar(wall.start, typed, angle);
-                    plan.set_inner_wall(index, InnerWall { end, ..wall })
-                },
+                // If the end would leave the outline, the start moves instead.
+                move |plan, typed| plan.resize_inner_wall(index, typed),
             )}
             {value_input(
                 editor,
@@ -632,28 +630,6 @@ fn opening_properties(editor: RwSignal<EditorState>, plan: &Plan, index: usize) 
         }
     };
 
-    let floor = (opening.kind == OpeningKind::Door).then(|| {
-        view! {
-            <p class="subtitle">"Floor under the door"</p>
-            {toggle_input(
-                editor,
-                "Side A continues under the door",
-                opening.floor_side_a,
-                flag(|o, on| o.floor_side_a = on),
-            )}
-            {toggle_input(
-                editor,
-                "Side B continues under the door",
-                opening.floor_side_b,
-                flag(|o, on| o.floor_side_b = on),
-            )}
-            <small>
-                "The sides are marked A and B on the plan. When both are ticked, the "
-                "floor, and its pattern, can continue through the door."
-            </small>
-        }
-    });
-
     view! {
         <fieldset>
             <legend>{format!("{name} {}", index + 1)}</legend>
@@ -700,7 +676,6 @@ fn opening_properties(editor: RwSignal<EditorState>, plan: &Plan, index: usize) 
                 opening.opens_out,
                 flag(|o, on| o.opens_out = on),
             )}
-            {floor}
             <div class="buttons">
                 {action(editor, "Delete", EditorState::delete_selected)}
             </div>

@@ -6,6 +6,10 @@ const MIN_WIDTH_MM: f64 = 1_000.0;
 const MAX_WIDTH_MM: f64 = 200_000.0;
 /// Height divided by width of the drawing area before it has been measured.
 const START_ASPECT: f64 = 0.7;
+/// Width in pixels before the drawing area has been measured (about a full HD window).
+const START_PIXELS: f64 = 1_300.0;
+/// Text on the plan is this many pixels high, however small the window is.
+const TEXT_PX: f64 = 10.0;
 
 /// The visible rectangle of the plan, in millimetres.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -16,6 +20,8 @@ pub struct ViewBox {
     /// Height divided by width of the drawing area on screen. The picture is
     /// never stretched, so the view has the same shape.
     pub aspect: f64,
+    /// Width of the drawing area on screen in pixels, used to keep text readable.
+    pub pixels: f64,
 }
 
 impl Default for ViewBox {
@@ -26,6 +32,7 @@ impl Default for ViewBox {
             y: -500.0,
             width: 8_000.0,
             aspect: START_ASPECT,
+            pixels: START_PIXELS,
         }
     }
 }
@@ -104,6 +111,7 @@ impl ViewBox {
             y: (low.y + high.y - width * aspect) / 2.0,
             width,
             aspect,
+            pixels: START_PIXELS,
         }
     }
 
@@ -112,9 +120,18 @@ impl ViewBox {
         self.width * 0.012
     }
 
-    /// Text height that looks the same at every zoom level.
+    /// Remembers how wide the drawing area is on screen.
+    pub fn set_pixels(&mut self, pixels: f64) {
+        if pixels.is_finite() && pixels > 50.0 {
+            self.pixels = pixels;
+        }
+    }
+
+    /// Text height that looks the same at every zoom level: a fixed size on
+    /// screen (never smaller than on a full HD window), so a small window does
+    /// not shrink the text.
     pub fn text_size(&self) -> f64 {
-        self.width * 0.007
+        self.width * TEXT_PX / self.pixels
     }
 }
 

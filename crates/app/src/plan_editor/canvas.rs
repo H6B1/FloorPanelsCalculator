@@ -46,6 +46,9 @@ pub fn Canvas(
         };
         let rect = svg.get_bounding_client_rect();
         if rect.width() > 0.0 {
+            if view_box.with_untracked(|v| (v.pixels - rect.width()).abs() > 0.5) {
+                view_box.update(|v| v.set_pixels(rect.width()));
+            }
             let aspect = rect.height() / rect.width();
             if view_box.with_untracked(|v| (v.aspect - aspect).abs() > 1e-3) {
                 view_box.update(|v| v.set_aspect(aspect));
@@ -407,53 +410,23 @@ fn draw_plan(editor: &EditorState, view: ViewBox, units: Units) -> impl IntoView
     }
 }
 
-/// Texts about the selected wall or door: its length and angle, or the names of
-/// the two sides of a door with a tick where the floor continues.
+/// Texts about the selected inner wall: its length and angle.
 fn selection_texts(editor: &EditorState, size: f64, units: Units) -> Vec<Text> {
     let plan = &editor.plan;
     let mut texts = Vec::new();
-    match editor.selection {
-        Some(Item::Wall(host @ WallRef::Inner(_))) => {
-            if let Some(wall) = plan.wall(host) {
-                let reach = plan.thickness_of(host) / 2.0 + size * 1.2;
-                texts.push(Text {
-                    at: beside_wall(wall, reach),
-                    text: format!(
-                        "{}\n{}°",
-                        units.short(wall.length()),
-                        round_angle(wall.angle_deg())
-                    ),
-                    angle: upright(wall.angle_deg()),
-                });
-            }
-        }
-        Some(Item::Opening(index)) => {
-            let Some(opening) = plan.openings().get(index) else {
-                return texts;
-            };
-            let Some(wall) = plan.wall(opening.host) else {
-                return texts;
-            };
-            if opening.kind == OpeningKind::Door {
-                let middle = wall.point_at(opening.offset_mm + opening.width_mm / 2.0);
-                let normal = wall.normal();
-                let reach = plan.thickness_of(opening.host) / 2.0 + size * 1.6;
-                for (name, on, sign) in [
-                    ("A", opening.floor_side_a, 1.0),
-                    ("B", opening.floor_side_b, -1.0),
-                ] {
-                    texts.push(Text {
-                        at: Point::new(
-                            middle.x + normal.x * reach * sign,
-                            middle.y + normal.y * reach * sign,
-                        ),
-                        text: format!("{name}{}", if on { " ✓" } else { "" }),
-                        angle: 0.0,
-                    });
-                }
-            }
-        }
-        _ => {}
+    if let Some(Item::Wall(host @ WallRef::Inner(_))) = editor.selection
+        && let Some(wall) = plan.wall(host)
+    {
+        let reach = plan.thickness_of(host) / 2.0 + size * 1.2;
+        texts.push(Text {
+            at: beside_wall(wall, reach),
+            text: format!(
+                "{}\n{}°",
+                units.short(wall.length()),
+                round_angle(wall.angle_deg())
+            ),
+            angle: upright(wall.angle_deg()),
+        });
     }
     texts
 }

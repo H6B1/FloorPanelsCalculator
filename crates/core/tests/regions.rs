@@ -81,8 +81,6 @@ fn doors_do_not_join_regions() {
         flip_hinge: false,
         opens_out: false,
         double: false,
-        floor_side_a: true,
-        floor_side_b: true,
     })
     .unwrap();
 
@@ -97,4 +95,30 @@ fn regions_come_in_reading_order_and_have_a_point_inside() {
 
     assert!(found[0].label_point.x < 3000.0);
     assert!(found[1].label_point.x > 3000.0);
+}
+
+#[test]
+fn a_wall_that_stops_a_few_millimetres_short_of_the_outline_still_splits() {
+    // Drawn on a 10 mm grid, "up to the wall" can easily end 5 mm short. That must
+    // not leave a gap that joins the two rooms and loses the area of the wall.
+    let found = areas_m2(&plan_with(&[((3000.0, 5.0), (3000.0, 3995.0))]));
+
+    assert_eq!(found, [11.8, 11.8]);
+}
+
+#[test]
+fn a_wall_that_stops_short_of_another_wall_still_closes_the_room() {
+    let plan = plan_with(&[
+        ((3000.0, 0.0), (3000.0, 4000.0)),
+        ((3000.0, 2000.0), (6000.0, 2000.0)),
+    ]);
+    let attached = areas_m2(&plan);
+    // The same, with the second wall stopping 8 mm before the first wall's face.
+    let short = areas_m2(&plan_with(&[
+        ((3000.0, 0.0), (3000.0, 4000.0)),
+        ((3058.0, 2000.0), (6000.0, 2000.0)),
+    ]));
+
+    assert_eq!(attached.len(), 3);
+    assert_eq!(short.len(), 3);
 }

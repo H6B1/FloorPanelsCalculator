@@ -43,9 +43,7 @@
           "offset_mm": 500,
           "width_mm": 1000,
           "flip_hinge": false,
-          "opens_out": false,
-          "floor_side_a": true,
-          "floor_side_b": true
+          "opens_out": false
         }
       ],
       "floors": [

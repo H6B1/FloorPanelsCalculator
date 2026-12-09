@@ -169,8 +169,9 @@ struct Prepared {
 
 /// Lays panels on every floor and adds up what has to be bought.
 ///
-/// - A floor covers the regions that it was given, plus the strip under every
-///   door whose floor side points to it.
+/// - A floor covers the regions that it was given, plus the strip under the doors
+///   between them (the whole strip, or the half on its side if the other side is a
+///   different floor).
 /// - A floor that continues another one is laid as if it were part of that floor:
 ///   same panels, pattern and start corner, and the same grid, so rows and joints
 ///   line up.
@@ -205,36 +206,21 @@ pub fn estimate(plan: &Plan, settings: &Settings) -> Result<Estimate, EstimateEr
         owner[region]
     };
 
-    // The strips under doors go to the floor on a side that is ticked.
+    // There is always floor under a door in an inner wall. One floor on both sides
+    // gets the whole strip; two different floors get half each, split down the
+    // middle of the wall. A side without a floor leaves the strip to the other.
     let mut strips: Vec<Vec<Polygon<f64>>> = vec![Vec::new(); floors.len()];
-    for (index, opening) in plan.openings().iter().enumerate() {
+    for opening in plan.openings() {
         let Some(doorway) = doorway(plan, opening) else {
             continue;
         };
-        let on_a = opening
-            .floor_side_a
-            .then(|| floor_at(doorway.side_a))
-            .flatten();
-        let on_b = opening
-            .floor_side_b
-            .then(|| floor_at(doorway.side_b))
-            .flatten();
-        let target = match (on_a, on_b) {
+        match (floor_at(doorway.side_a), floor_at(doorway.side_b)) {
             (Some(a), Some(b)) if a != b => {
-                notes.push(format!(
-                    "Door {} has floor on both sides, but they are different floors ({} and {}). \
-                     The strip goes to {}.",
-                    index + 1,
-                    floors[a].name,
-                    floors[b].name,
-                    floors[a].name,
-                ));
-                Some(a)
+                strips[a].push(doorway.half_a);
+                strips[b].push(doorway.half_b);
             }
-            (a, b) => a.or(b),
-        };
-        if let Some(target) = target {
-            strips[target].push(doorway.strip);
+            (Some(only), _) | (None, Some(only)) => strips[only].push(doorway.strip),
+            (None, None) => {}
         }
     }
 

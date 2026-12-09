@@ -11,8 +11,11 @@ use crate::plan::Plan;
 
 /// Slivers smaller than this are leftovers of rounding, not rooms.
 const MIN_REGION_MM2: f64 = 100.0;
-/// An end of an inner wall this close to another wall is attached to it.
-const ATTACHED_MM: f64 = 1.0;
+/// An end of an inner wall that stops this close to another wall (or to the outline),
+/// or that reaches into it, is attached to it. The editor rounds to 10 mm, so a wall
+/// drawn "up to" another one can easily stop a few millimetres short; without this
+/// a hairline gap would join two rooms and the areas would be wrong.
+const ATTACHED_MM: f64 = 10.0;
 
 /// One closed area of the plan.
 #[derive(Debug, Clone, PartialEq)]
@@ -111,21 +114,25 @@ fn thick_wall(plan: &Plan, index: usize) -> Polygon<f64> {
     );
     let half = wall.thickness_mm / 2.0;
 
-    // How much to lengthen the wall at one end.
+    // How much to lengthen the wall at one end: up to the middle of the wall it
+    // belongs to, or past the outline.
     let extension = |end: Point| {
         let outline = plan.outline();
-        let on_outline = (0..outline.len()).any(|i| {
-            distance_to_segment(end, outline[i], outline[(i + 1) % outline.len()]) < ATTACHED_MM
-        });
-        if on_outline {
-            return wall.thickness_mm;
+        let to_outline = (0..outline.len())
+            .map(|i| distance_to_segment(end, outline[i], outline[(i + 1) % outline.len()]))
+            .fold(f64::MAX, f64::min);
+        if to_outline < ATTACHED_MM {
+            return to_outline + wall.thickness_mm;
         }
         plan.inner_walls()
             .iter()
             .enumerate()
             .filter(|&(other, _)| other != index)
-            .filter(|(_, o)| distance_to_segment(end, o.start, o.end) < ATTACHED_MM)
-            .map(|(_, o)| o.thickness_mm / 2.0)
+            .filter_map(|(_, o)| {
+                let gap = distance_to_segment(end, o.start, o.end);
+                // Reaching into the body of the other wall counts as touching it.
+                (gap <= o.thickness_mm / 2.0 + ATTACHED_MM).then_some(gap.max(o.thickness_mm / 2.0))
+            })
             .fold(0.0, f64::max)
     };
     let start = Point::new(

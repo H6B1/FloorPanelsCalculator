@@ -61,7 +61,7 @@ fn with_floors() -> Plan {
     plan
 }
 
-fn door(floor_side_a: bool, floor_side_b: bool) -> Opening {
+fn door() -> Opening {
     Opening {
         kind: OpeningKind::Door,
         host: WallRef::Inner(0),
@@ -70,8 +70,6 @@ fn door(floor_side_a: bool, floor_side_b: bool) -> Opening {
         flip_hinge: false,
         opens_out: false,
         double: false,
-        floor_side_a,
-        floor_side_b,
     }
 }
 
@@ -388,18 +386,25 @@ fn cut_panels(estimate: &Estimate) -> usize {
 }
 
 #[test]
-fn a_door_without_floor_sides_changes_nothing() {
+fn floor_under_a_door_is_always_there_and_never_lost() {
+    // Without the door the two floors end at the wall; the door adds a strip.
     let mut plan = with_floors();
-    plan.add_opening(door(false, false)).unwrap();
+    plan.add_opening(door()).unwrap();
 
-    assert_eq!(run(&plan), run(&with_floors()));
+    let (with_door, without) = (run(&plan), run(&with_floors()));
+
+    let added = with_door.floors[0].area_m2 + with_door.floors[1].area_m2
+        - without.floors[0].area_m2
+        - without.floors[1].area_m2;
+    // 1000 mm wide, the wall is 100 mm thick: 0.1 m² (less the wall gap).
+    assert!((added - 0.1).abs() < 0.02, "added {added}");
 }
 
 #[test]
-fn floor_on_both_sides_of_a_door_joins_the_regions_of_one_floor() {
+fn one_floor_on_both_sides_gets_the_whole_strip_and_panels_run_through() {
     let mut plan = with_floors();
     plan.assign_region(1, Some(0)).unwrap();
-    plan.add_opening(door(true, true)).unwrap();
+    plan.add_opening(door()).unwrap();
 
     let result = run(&plan);
 
@@ -410,37 +415,32 @@ fn floor_on_both_sides_of_a_door_joins_the_regions_of_one_floor() {
 }
 
 #[test]
-fn the_strip_goes_to_the_floor_on_the_ticked_side() {
-    let mut only_left = with_floors();
-    only_left.add_opening(door(true, false)).unwrap();
-    let mut only_right = with_floors();
-    only_right.add_opening(door(false, true)).unwrap();
-
-    let (left, right) = (run(&only_left), run(&only_right));
-
-    // Side A is the left of the wall, which points down. A strip that only
-    // reaches in from one side adds about 101 mm x 990 mm = 0.0999 m².
-    assert!((left.floors[0].area_m2 - 7.9999).abs() < 1e-3);
-    assert!((left.floors[1].area_m2 - 3.88).abs() < 1e-4);
-    assert!((right.floors[1].area_m2 - 3.9799).abs() < 1e-3);
-    assert!((right.floors[0].area_m2 - 7.9).abs() < 1e-4);
-}
-
-#[test]
-fn a_door_with_floor_on_both_sides_of_different_floors_explains_what_it_did() {
+fn two_different_floors_share_the_strip_down_the_middle_of_the_door() {
     let mut plan = with_floors();
-    plan.add_opening(door(true, true)).unwrap();
+    plan.add_opening(door()).unwrap();
 
     let result = run(&plan);
 
-    assert!(
-        result.notes.iter().any(|n| n.contains("different floors")),
-        "{:?}",
-        result.notes
+    // Each floor gets the half of the strip on its own side, so both grow by
+    // about the same amount (0.05 m²), and nothing is said about it.
+    let (left, right) = (
+        result.floors[0].area_m2 - 7.9,
+        result.floors[1].area_m2 - 3.88,
     );
-    // The strip went to side A: the left floor.
-    assert!(result.floors[0].area_m2 > 7.95);
-    assert!((result.floors[1].area_m2 - 3.88).abs() < 1e-4);
+    assert!((left - 0.05).abs() < 0.01, "left grew {left}");
+    assert!((right - 0.05).abs() < 0.01, "right grew {right}");
+    assert!(result.notes.is_empty(), "{:?}", result.notes);
+}
+
+#[test]
+fn a_side_without_a_floor_leaves_the_whole_strip_to_the_other() {
+    let mut plan = with_floors();
+    plan.assign_region(1, None).unwrap();
+    plan.add_opening(door()).unwrap();
+
+    let result = run(&plan);
+
+    assert!((result.floors[0].area_m2 - 7.9 - 0.1).abs() < 0.02);
 }
 
 #[test]
@@ -449,13 +449,13 @@ fn doors_in_outside_walls_and_windows_have_no_floor_under_them() {
     plan.add_opening(Opening {
         host: WallRef::Outline(0),
         offset_mm: 100.0,
-        ..door(true, true)
+        ..door()
     })
     .unwrap();
     plan.add_opening(Opening {
         kind: OpeningKind::Window,
         offset_mm: 100.0,
-        ..door(true, true)
+        ..door()
     })
     .unwrap();
 
