@@ -157,8 +157,9 @@ pub fn Preview(
                 clip-path=move || if mode.get() == ViewMode::Compare { "url(#after-clip)" } else { "none" }
             >
                 {after}
-                {let estimate = estimate.clone(); move || highlight_layer(&estimate, &highlight.get())}
             </g>
+            // Outside the comparison clip, so a marked panel is visible on either side.
+            {let estimate = estimate.clone(); move || highlight_layer(&estimate, &highlight.get())}
             {walls}
         </svg>
     }

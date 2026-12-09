@@ -176,3 +176,16 @@ fn the_use_totals_split_panels_and_area_into_stay_reused_and_new() {
     assert!((area - result.floor_area_m2).abs() < 1e-6, "{area}");
     assert!(totals.kept.area_m2 > 0.0);
 }
+
+#[test]
+fn panels_that_stay_in_place_are_not_in_the_cut_list() {
+    use floor_core::PanelUse;
+    let result = estimate(&merged(), &Settings::default()).unwrap();
+
+    for group in result.cut_groups() {
+        for origin in &group.panels {
+            let used = result.floors[origin.floor].uses[origin.panel];
+            assert_ne!(used, PanelUse::Kept, "{origin:?} stays, so nothing is cut");
+        }
+    }
+}

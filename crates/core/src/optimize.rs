@@ -161,8 +161,8 @@ impl Estimate {
     }
 
     /// The pieces that have to be cut, grouped by size, largest first, for floors
-    /// with straight rows, with the panels they come from. Counts all cut panels of
-    /// the layout, whether or not they come from reused panels.
+    /// with straight rows, with the panels they come from. Panels that stay in place
+    /// need no cutting and are left out; panels that are reused are included.
     pub fn cut_groups(&self) -> Vec<CutGroup> {
         let mut groups: Vec<CutGroup> = Vec::new();
         // Only rows give pieces with a plain length and width.
@@ -171,7 +171,9 @@ impl Estimate {
                 continue;
             }
             for (panel_number, panel) in floor.layout.panels.iter().enumerate() {
-                if !panel.is_cut() {
+                // A panel that stays where it is was cut long ago.
+                let stays = floor.uses.get(panel_number) == Some(&crate::reuse::PanelUse::Kept);
+                if !panel.is_cut() || stays {
                     continue;
                 }
                 for piece in &panel.pieces {
